@@ -1,0 +1,99 @@
+syntax = "proto3";
+
+package pm.v1;
+
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+
+// ProjectService manages projects.
+service ProjectService {
+  // CreateProject creates a project. The server assigns its name.
+  rpc CreateProject(CreateProjectRequest) returns (CreateProjectResponse);
+
+  // GetProject returns one project by name.
+  rpc GetProject(GetProjectRequest) returns (GetProjectResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // ListProjects returns projects, oldest first, one page at a time.
+  rpc ListProjects(ListProjectsRequest) returns (ListProjectsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // UpdateProject changes the fields named in update_mask.
+  rpc UpdateProject(UpdateProjectRequest) returns (UpdateProjectResponse);
+
+  // DeleteProject permanently deletes a project.
+  rpc DeleteProject(DeleteProjectRequest) returns (DeleteProjectResponse);
+}
+
+// Project is a container for work.
+message Project {
+  // Resource name, in the form "projects/{project}". Assigned by the server.
+  string name = 1;
+  // Human-readable name. Required; at most 200 characters.
+  string display_name = 2;
+  // Longer description. Optional; at most 10,000 characters.
+  string description = 3;
+  // When the project was created. Set by the server.
+  google.protobuf.Timestamp create_time = 4;
+  // When the project was last changed. Set by the server.
+  google.protobuf.Timestamp update_time = 5;
+  // Changes on every update. Send it back on update or delete to make the
+  // request fail if someone else changed the project in the meantime.
+  string etag = 6;
+}
+
+message CreateProjectRequest {
+  // The project to create. Only display_name and description are used.
+  Project project = 1;
+}
+
+message CreateProjectResponse {
+  Project project = 1;
+}
+
+message GetProjectRequest {
+  // Resource name, in the form "projects/{project}".
+  string name = 1;
+}
+
+message GetProjectResponse {
+  Project project = 1;
+}
+
+message ListProjectsRequest {
+  // Maximum number of projects to return. 0 means the default (50); values
+  // above 1,000 are treated as 1,000.
+  int32 page_size = 1;
+  // next_page_token from a previous response, to fetch the following page.
+  string page_token = 2;
+}
+
+message ListProjectsResponse {
+  repeated Project projects = 1;
+  // Pass as page_token to fetch the next page. Empty on the last page.
+  string next_page_token = 2;
+}
+
+message UpdateProjectRequest {
+  // The project to update, identified by name. Set etag to guard against
+  // overwriting someone else's change.
+  Project project = 1;
+  // Fields to update: "display_name", "description", or "*" for both.
+  // When empty, every non-empty updatable field in project is updated.
+  google.protobuf.FieldMask update_mask = 2;
+}
+
+message UpdateProjectResponse {
+  Project project = 1;
+}
+
+message DeleteProjectRequest {
+  // Resource name, in the form "projects/{project}".
+  string name = 1;
+  // When set, the delete fails if the project's etag no longer matches.
+  string etag = 2;
+}
+
+message DeleteProjectResponse {}
