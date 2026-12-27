@@ -1,0 +1,175 @@
+syntax = "proto3";
+
+package pm.v1;
+
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+
+// IssueService manages issues: units of work inside a project, kept in an
+// order that people set by hand.
+service IssueService {
+  // CreateIssue adds an issue at the bottom of its project's order. The
+  // server assigns its name, using the project's next issue number.
+  rpc CreateIssue(CreateIssueRequest) returns (CreateIssueResponse);
+
+  // GetIssue returns one issue by name.
+  rpc GetIssue(GetIssueRequest) returns (GetIssueResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // ListIssues returns a project's issues in their manual order, one page
+  // at a time.
+  rpc ListIssues(ListIssuesRequest) returns (ListIssuesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // UpdateIssue changes the fields named in update_mask. If that changes
+  // nothing, it returns the issue as is, with the same etag and update_time.
+  rpc UpdateIssue(UpdateIssueRequest) returns (UpdateIssueResponse);
+
+  // MoveIssue places an issue directly before or after another issue in the
+  // same project.
+  rpc MoveIssue(MoveIssueRequest) returns (MoveIssueResponse);
+
+  // DeleteIssue permanently deletes an issue. Its number is not reused.
+  rpc DeleteIssue(DeleteIssueRequest) returns (DeleteIssueResponse);
+}
+
+// Issue is a unit of work in a project.
+message Issue {
+  // Where the issue is in its workflow.
+  enum Status {
+    // Not set. CreateIssue treats it as STATUS_BACKLOG.
+    STATUS_UNSPECIFIED = 0;
+    // Not planned yet.
+    STATUS_BACKLOG = 1;
+    // Planned, not started.
+    STATUS_TODO = 2;
+    // Being worked on.
+    STATUS_IN_PROGRESS = 3;
+    // Finished.
+    STATUS_DONE = 4;
+    // Will not be done.
+    STATUS_CANCELED = 5;
+  }
+
+  // How urgent the issue is.
+  enum Priority {
+    // No priority.
+    PRIORITY_UNSPECIFIED = 0;
+    PRIORITY_LOW = 1;
+    PRIORITY_MEDIUM = 2;
+    PRIORITY_HIGH = 3;
+    PRIORITY_URGENT = 4;
+  }
+
+  // Resource name, in the form "projects/{project}/issues/{number}".
+  // Assigned by the server: numbers start at 1, count up within each
+  // project and are never reused.
+  string name = 1;
+  // Short summary. Required; at most 500 characters.
+  string title = 2;
+  // Longer description. Optional; at most 50,000 characters.
+  string description = 3;
+  // Required, except on create, where it defaults to STATUS_BACKLOG.
+  Status status = 4;
+  // Optional.
+  Priority priority = 5;
+  // Optional due date, as "YYYY-MM-DD".
+  string due_date = 6;
+  // Optional tags, at most 20. Each is 1 to 50 characters with no leading
+  // or trailing spaces, and appears once.
+  repeated string labels = 7;
+  // The issue's place in its project's order: issues sort by comparing rank
+  // byte by byte. Set by the server; change it with MoveIssue.
+  string rank = 8;
+  // When the issue was created. Set by the server.
+  google.protobuf.Timestamp create_time = 9;
+  // When the issue was last changed. Set by the server.
+  google.protobuf.Timestamp update_time = 10;
+  // Changes on every update. Send it back on update, move or delete to make
+  // the request fail if someone else changed the issue in the meantime.
+  string etag = 11;
+}
+
+message CreateIssueRequest {
+  // The project to add the issue to, in the form "projects/{project}".
+  string parent = 1;
+  // The issue to create. Only title, description, status, priority,
+  // due_date and labels are used.
+  Issue issue = 2;
+}
+
+message CreateIssueResponse {
+  Issue issue = 1;
+}
+
+message GetIssueRequest {
+  // Resource name, in the form "projects/{project}/issues/{number}".
+  string name = 1;
+}
+
+message GetIssueResponse {
+  Issue issue = 1;
+}
+
+message ListIssuesRequest {
+  // The project whose issues to list, in the form "projects/{project}".
+  string parent = 1;
+  // Maximum number of issues to return. 0 means the default (50); values
+  // above 1,000 are treated as 1,000.
+  int32 page_size = 2;
+  // next_page_token from a previous response, to fetch the following page.
+  string page_token = 3;
+  // Only return issues in one of these statuses. Empty means any status.
+  repeated Issue.Status statuses = 4;
+  // Only return issues with this label. Empty means any labels.
+  string label = 5;
+}
+
+message ListIssuesResponse {
+  repeated Issue issues = 1;
+  // Pass as page_token to fetch the next page. Empty on the last page.
+  string next_page_token = 2;
+}
+
+message UpdateIssueRequest {
+  // The issue to update, identified by name. Set etag to guard against
+  // overwriting someone else's change.
+  Issue issue = 1;
+  // Fields to update: any of "title", "description", "status", "priority",
+  // "due_date" and "labels", or "*" for all of them. When empty, every
+  // non-empty updatable field in issue is updated.
+  google.protobuf.FieldMask update_mask = 2;
+}
+
+message UpdateIssueResponse {
+  Issue issue = 1;
+}
+
+message MoveIssueRequest {
+  // The issue to move, in the form "projects/{project}/issues/{number}".
+  string name = 1;
+  // When set, the move fails if the issue's etag no longer matches.
+  string etag = 2;
+  // Where to put the issue. Required.
+  oneof position {
+    // Name of the issue to place this issue directly before.
+    string before = 3;
+    // Name of the issue to place this issue directly after.
+    string after = 4;
+  }
+}
+
+message MoveIssueResponse {
+  Issue issue = 1;
+}
+
+message DeleteIssueRequest {
+  // Resource name, in the form "projects/{project}/issues/{number}".
+  string name = 1;
+  // When set, the delete fails if the issue's etag no longer matches.
+  string etag = 2;
+}
+
+message DeleteIssueResponse {}

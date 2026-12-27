@@ -58,9 +58,11 @@ type ProjectServiceClient interface {
 	GetProject(context.Context, *v1.GetProjectRequest) (*v1.GetProjectResponse, error)
 	// ListProjects returns projects, oldest first, one page at a time.
 	ListProjects(context.Context, *v1.ListProjectsRequest) (*v1.ListProjectsResponse, error)
-	// UpdateProject changes the fields named in update_mask.
+	// UpdateProject changes the fields named in update_mask. If that changes
+	// nothing, it returns the project as is, with the same etag and update_time.
 	UpdateProject(context.Context, *v1.UpdateProjectRequest) (*v1.UpdateProjectResponse, error)
-	// DeleteProject permanently deletes a project.
+	// DeleteProject permanently deletes a project. It fails if the project has
+	// issues, unless force is set.
 	DeleteProject(context.Context, *v1.DeleteProjectRequest) (*v1.DeleteProjectResponse, error)
 }
 
@@ -172,9 +174,11 @@ type ProjectServiceHandler interface {
 	GetProject(context.Context, *v1.GetProjectRequest) (*v1.GetProjectResponse, error)
 	// ListProjects returns projects, oldest first, one page at a time.
 	ListProjects(context.Context, *v1.ListProjectsRequest) (*v1.ListProjectsResponse, error)
-	// UpdateProject changes the fields named in update_mask.
+	// UpdateProject changes the fields named in update_mask. If that changes
+	// nothing, it returns the project as is, with the same etag and update_time.
 	UpdateProject(context.Context, *v1.UpdateProjectRequest) (*v1.UpdateProjectResponse, error)
-	// DeleteProject permanently deletes a project.
+	// DeleteProject permanently deletes a project. It fails if the project has
+	// issues, unless force is set.
 	DeleteProject(context.Context, *v1.DeleteProjectRequest) (*v1.DeleteProjectResponse, error)
 }
 

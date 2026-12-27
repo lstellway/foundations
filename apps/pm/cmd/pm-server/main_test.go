@@ -15,11 +15,12 @@ import (
 	"github.com/lstellway/foundations/gen/pm/v1/pmv1connect"
 )
 
-// TestProtocolsShareOneService checks the wiring end to end: a project
-// created over one protocol is visible over the others, and errors keep
-// their meaning across protocol boundaries.
+// TestProtocolsShareOneService checks the wiring end to end: data created
+// over one protocol is visible over the others, and errors keep their
+// meaning across protocol boundaries.
 func TestProtocolsShareOneService(t *testing.T) {
-	srv := httptest.NewUnstartedServer(newHandler(service.NewProjects(memory.New())))
+	store := memory.New()
+	srv := httptest.NewUnstartedServer(newHandler(service.NewProjects(store), service.NewIssues(store)))
 	srv.EnableHTTP2 = true // gRPC requires HTTP/2.
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
@@ -67,8 +68,8 @@ func TestProtocolsShareOneService(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tools.Tools) != 5 {
-		t.Errorf("got %d MCP tools, want 5", len(tools.Tools))
+	if len(tools.Tools) != 11 {
+		t.Errorf("got %d MCP tools, want 11", len(tools.Tools))
 	}
 
 	res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "list_projects", Arguments: map[string]any{}})
@@ -85,6 +86,97 @@ func TestProtocolsShareOneService(t *testing.T) {
 	}
 	if out := text(res); !res.IsError || !strings.HasPrefix(out, "not_found:") {
 		t.Errorf("get_project(missing) over MCP = %s, want not_found tool error", out)
+	}
+}
+
+// TestIssuesOverEveryProtocol creates, moves and lists issues across
+// protocols, including enum and list fields in JSON.
+func TestIssuesOverEveryProtocol(t *testing.T) {
+	store := memory.New()
+	srv := httptest.NewUnstartedServer(newHandler(service.NewProjects(store), service.NewIssues(store)))
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	ctx := t.Context()
+
+	projects := pmv1connect.NewProjectServiceClient(srv.Client(), srv.URL, connect.WithProtoJSON())
+	p, err := projects.CreateProject(ctx, &pmv1.CreateProjectRequest{Project: &pmv1.Project{DisplayName: "P"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent := p.GetProject().GetName()
+
+	// Connect (HTTP/JSON) creates the first issue.
+	jsonIssues := pmv1connect.NewIssueServiceClient(srv.Client(), srv.URL, connect.WithProtoJSON())
+	first, err := jsonIssues.CreateIssue(ctx, &pmv1.CreateIssueRequest{Parent: parent, Issue: &pmv1.Issue{Title: "First"}})
+	if err != nil {
+		t.Fatalf("CreateIssue over Connect: %v", err)
+	}
+
+	// MCP creates the second, using enum names and a list.
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "v0"}, nil).Connect(ctx,
+		&mcp.StreamableClientTransport{Endpoint: srv.URL + "/mcp", HTTPClient: srv.Client()}, nil)
+	if err != nil {
+		t.Fatalf("MCP connect: %v", err)
+	}
+	t.Cleanup(func() { session.Close() })
+	res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "create_issue", Arguments: map[string]any{
+		"parent": parent,
+		"issue":  map[string]any{"title": "Second", "status": "STATUS_TODO", "labels": []string{"bug"}, "dueDate": "2026-06-30"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.IsError {
+		t.Fatalf("create_issue over MCP: %s", text(res))
+	}
+	second := parent + "/issues/2"
+
+	// gRPC moves the second issue to the top and reads it back.
+	grpcIssues := pmv1connect.NewIssueServiceClient(srv.Client(), srv.URL, connect.WithGRPC())
+	if _, err := grpcIssues.MoveIssue(ctx, &pmv1.MoveIssueRequest{
+		Name: second, Position: &pmv1.MoveIssueRequest_Before{Before: first.GetIssue().GetName()},
+	}); err != nil {
+		t.Fatalf("MoveIssue over gRPC: %v", err)
+	}
+	listed, err := grpcIssues.ListIssues(ctx, &pmv1.ListIssuesRequest{Parent: parent})
+	if err != nil {
+		t.Fatalf("ListIssues over gRPC: %v", err)
+	}
+	var titles []string
+	for _, i := range listed.GetIssues() {
+		titles = append(titles, i.GetTitle())
+	}
+	if strings.Join(titles, ",") != "Second,First" {
+		t.Errorf("order over gRPC = %v, want [Second First]", titles)
+	}
+	if got := listed.GetIssues()[0]; got.GetStatus() != pmv1.Issue_STATUS_TODO || got.GetDueDate() != "2026-06-30" || len(got.GetLabels()) != 1 {
+		t.Errorf("issue created over MCP = %v", got)
+	}
+
+	// Filters work over MCP, and deleting a project with issues needs force.
+	res, err = session.CallTool(ctx, &mcp.CallToolParams{Name: "list_issues", Arguments: map[string]any{
+		"parent": parent, "statuses": []string{"STATUS_BACKLOG"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := text(res); res.IsError || !strings.Contains(out, "First") || strings.Contains(out, "Second") {
+		t.Errorf("list_issues(backlog) over MCP = %s", out)
+	}
+	res, err = session.CallTool(ctx, &mcp.CallToolParams{Name: "delete_project", Arguments: map[string]any{"name": parent}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := text(res); !res.IsError || !strings.HasPrefix(out, "failed_precondition:") {
+		t.Errorf("delete_project over MCP = %s, want failed_precondition tool error", out)
+	}
+	if _, err := projects.DeleteProject(ctx, &pmv1.DeleteProjectRequest{Name: parent, Force: true}); err != nil {
+		t.Fatalf("DeleteProject(force) over Connect: %v", err)
+	}
+	_, err = jsonIssues.GetIssue(ctx, &pmv1.GetIssueRequest{Name: second})
+	if code := connect.CodeOf(err); code != connect.CodeNotFound {
+		t.Errorf("GetIssue after project delete: code = %v, want not_found", code)
 	}
 }
 

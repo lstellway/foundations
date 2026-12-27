@@ -221,3 +221,31 @@ func TestDeleteProject(t *testing.T) {
 	_, err = s.DeleteProject(t.Context(), &pmv1.DeleteProjectRequest{Name: p.GetName()})
 	assertCode(t, err, errs.NotFound)
 }
+
+func TestUpdateProjectWithoutChangesKeepsEtag(t *testing.T) {
+	s := newService(t)
+	p := create(t, s, "Name")
+
+	for name, req := range map[string]*pmv1.UpdateProjectRequest{
+		"no fields":   {Project: &pmv1.Project{Name: p.GetName()}},
+		"same values": {Project: &pmv1.Project{Name: p.GetName(), DisplayName: "Name", Description: "desc"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			resp, err := s.UpdateProject(t.Context(), req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := resp.GetProject(); got.GetEtag() != p.GetEtag() || !got.GetUpdateTime().AsTime().Equal(p.GetUpdateTime().AsTime()) {
+				t.Error("an update that changed nothing changed the etag or update_time")
+			}
+		})
+	}
+}
+
+func TestUpdateProjectNamesTheField(t *testing.T) {
+	s := newService(t)
+	_, err := s.UpdateProject(t.Context(), &pmv1.UpdateProjectRequest{Project: &pmv1.Project{Name: "bad", DisplayName: "x"}})
+	if err == nil || !strings.Contains(err.Error(), "project.name") {
+		t.Errorf("error = %v, want it to name project.name", err)
+	}
+}

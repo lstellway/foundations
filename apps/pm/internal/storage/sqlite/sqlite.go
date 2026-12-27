@@ -5,12 +5,14 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net/url"
 	"slices"
 
-	_ "modernc.org/sqlite" // Registers the "sqlite" driver; pure Go, no cgo.
+	"modernc.org/sqlite" // Registers the "sqlite" driver; pure Go, no cgo.
+	sqlite3 "modernc.org/sqlite/lib"
 
 	"github.com/lstellway/foundations/apps/pm/internal/storage"
 )
@@ -48,6 +50,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 func (s *Store) Close() error { return s.db.Close() }
 
 func (s *Store) Projects() storage.Projects { return projects{s.db} }
+func (s *Store) Issues() storage.Issues     { return issues{s.db} }
 
 func (s *Store) Atomic(ctx context.Context, fn func(storage.Store) error) error {
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -68,6 +71,7 @@ func (s *Store) Atomic(ctx context.Context, fn func(storage.Store) error) error 
 type txStore struct{ tx *sql.Tx }
 
 func (t txStore) Projects() storage.Projects { return projects{t.tx} }
+func (t txStore) Issues() storage.Issues     { return issues{t.tx} }
 
 func (t txStore) Atomic(ctx context.Context, fn func(storage.Store) error) error {
 	return fn(t)
@@ -78,6 +82,22 @@ type querier interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// constraintError turns constraint violations into storage errors: a
+// missing referenced row into ErrNotFound and a duplicate into
+// ErrAlreadyExists. Other errors are wrapped with op.
+func constraintError(err error, op string) error {
+	var se *sqlite.Error
+	if errors.As(err, &se) {
+		switch se.Code() {
+		case sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY:
+			return storage.ErrNotFound
+		case sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY, sqlite3.SQLITE_CONSTRAINT_UNIQUE:
+			return storage.ErrAlreadyExists
+		}
+	}
+	return fmt.Errorf("%s: %w", op, err)
 }
 
 // migrate applies, in order, each migration file newer than the database's

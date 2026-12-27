@@ -59,7 +59,7 @@ func run() error {
 	protocols.SetUnencryptedHTTP2(true) // gRPC needs HTTP/2; this allows it without TLS.
 	server := &http.Server{
 		Addr:              *addr,
-		Handler:           newHandler(service.NewProjects(store)),
+		Handler:           newHandler(service.NewProjects(store), service.NewIssues(store)),
 		Protocols:         &protocols,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
@@ -89,17 +89,17 @@ func run() error {
 
 // newHandler mounts every protocol on one mux. Each protocol is an adapter
 // over the same service; none of them contains business rules.
-func newHandler(projects *service.Projects) http.Handler {
+func newHandler(projects *service.Projects, issues *service.Issues) http.Handler {
 	mux := http.NewServeMux()
 
 	// gRPC, gRPC-Web and Connect (HTTP/JSON).
-	mux.Handle(pmv1connect.NewProjectServiceHandler(projects,
-		connect.WithInterceptors(connectx.ErrorInterceptor()),
-	))
+	opts := connect.WithInterceptors(connectx.ErrorInterceptor())
+	mux.Handle(pmv1connect.NewProjectServiceHandler(projects, opts))
+	mux.Handle(pmv1connect.NewIssueServiceHandler(issues, opts))
 
 	// MCP over streamable HTTP.
 	mcpServer := mcp.NewServer(&mcp.Implementation{Name: "pm", Version: version}, nil)
-	mcptools.Register(mcpServer, projects)
+	mcptools.Register(mcpServer, projects, issues)
 	mux.Handle("/mcp", mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return mcpServer }, nil,
 	))
@@ -125,5 +125,8 @@ func storageName(path string) string {
 	return "sqlite:" + path
 }
 
-// Compile-time check that the service implements the generated API.
-var _ pmv1connect.ProjectServiceHandler = (*service.Projects)(nil)
+// Compile-time checks that the services implement the generated API.
+var (
+	_ pmv1connect.ProjectServiceHandler = (*service.Projects)(nil)
+	_ pmv1connect.IssueServiceHandler   = (*service.Issues)(nil)
+)

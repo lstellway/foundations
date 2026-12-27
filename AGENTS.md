@@ -28,6 +28,9 @@ Requires Go (version in `go.mod`) and `buf`. The protoc plugins are pinned in
 - Adapters (`platform/connectx`, `platform/mcpx`, `internal/mcptools`, `cmd/`)
   only translate. If an adapter needs an `if` about the domain, that rule
   belongs in the service.
+- Reuse the shared conventions in `platform/` instead of re-implementing them:
+  `fieldmask` for Update methods, `pagination` for List, `rank` for manual
+  ordering.
 - Code moves to `platform/` only when it has nothing app-specific in it.
   An app never imports another app.
 

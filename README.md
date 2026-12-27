@@ -39,6 +39,8 @@ gen/                         generated Go code, committed; run `make generate`
 platform/                    shared by all apps
   errs/                      error model
   pagination/                page size and page token conventions
+  fieldmask/                 update mask conventions
+  rank/                      sort keys for lists people order by hand
   connectx/                  Connect adapter (gRPC, gRPC-Web, HTTP/JSON)
   mcpx/                      MCP adapter: API methods as MCP tools
 apps/pm/
@@ -65,6 +67,9 @@ Try it:
 # HTTP/JSON
 curl -X POST localhost:8080/pm.v1.ProjectService/CreateProject \
   -H 'Content-Type: application/json' -d '{"project":{"displayName":"Roadmap"}}'
+curl -X POST localhost:8080/pm.v1.IssueService/CreateIssue \
+  -H 'Content-Type: application/json' \
+  -d '{"parent":"projects/<id>","issue":{"title":"Draft plan","status":"STATUS_TODO"}}'
 
 # gRPC
 buf curl --protocol grpc --http2-prior-knowledge --schema proto \
@@ -89,8 +94,12 @@ gRPC and HTTP/JSON pick it up with no further changes.
 These follow [Google's API design guides](https://google.aip.dev):
 
 - Resources have names like `projects/{project}`, assigned by the server.
-- Standard methods: `Get`, `List`, `Create`, `Update`, `Delete`.
+  Child resources extend their parent's name: `projects/{project}/issues/{issue}`.
+- Standard methods: `Get`, `List`, `Create`, `Update`, `Delete`. Anything else
+  is a custom method named for what it does, such as `MoveIssue`.
 - `List` pages with `page_size` and an opaque `page_token`.
 - `Update` takes an `update_mask` naming the fields to change.
 - Every resource has an `etag`. Send it back on update or delete to fail with
   `aborted` instead of overwriting someone else's change.
+- Deleting a resource that still has children fails with `failed_precondition`
+  unless the request sets `force`, which deletes the children too.

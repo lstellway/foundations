@@ -30,9 +30,21 @@ func Run(t *testing.T, newStore func(t *testing.T) storage.Store) {
 	t.Run("ProjectUpdate", func(t *testing.T) { testProjectUpdate(t, newStore(t)) })
 	t.Run("ProjectDelete", func(t *testing.T) { testProjectDelete(t, newStore(t)) })
 	t.Run("ProjectNoAliasing", func(t *testing.T) { testProjectNoAliasing(t, newStore(t)) })
+	t.Run("IssueCreateGet", func(t *testing.T) { testIssueCreateGet(t, newStore(t)) })
+	t.Run("IssueCreateConflicts", func(t *testing.T) { testIssueCreateConflicts(t, newStore(t)) })
+	t.Run("IssueNotFound", func(t *testing.T) { testIssueNotFound(t, newStore(t)) })
+	t.Run("IssueNextNumber", func(t *testing.T) { testIssueNextNumber(t, newStore(t)) })
+	t.Run("IssueList", func(t *testing.T) { testIssueList(t, newStore(t)) })
+	t.Run("IssueUpdate", func(t *testing.T) { testIssueUpdate(t, newStore(t)) })
+	t.Run("IssueDelete", func(t *testing.T) { testIssueDelete(t, newStore(t)) })
+	t.Run("IssueNoAliasing", func(t *testing.T) { testIssueNoAliasing(t, newStore(t)) })
+	t.Run("ProjectDeleteRemovesIssues", func(t *testing.T) { testProjectDeleteRemovesIssues(t, newStore(t)) })
 	t.Run("AtomicCommit", func(t *testing.T) { testAtomicCommit(t, newStore(t)) })
 	t.Run("AtomicRollback", func(t *testing.T) { testAtomicRollback(t, newStore(t)) })
+	t.Run("AtomicRollbackIssues", func(t *testing.T) { testAtomicRollbackIssues(t, newStore(t)) })
 }
+
+var errBoom = errors.New("boom")
 
 var epoch = time.Date(2026, 1, 2, 3, 4, 5, 123456789, time.UTC)
 
@@ -196,7 +208,6 @@ func testAtomicCommit(t *testing.T, s storage.Store) {
 
 func testAtomicRollback(t *testing.T, s storage.Store) {
 	mustCreate(t, s, project(1))
-	boom := errors.New("boom")
 
 	err := s.Atomic(t.Context(), func(tx storage.Store) error {
 		mustCreate(t, tx, project(2))
@@ -208,9 +219,9 @@ func testAtomicRollback(t *testing.T, s storage.Store) {
 		if err := tx.Projects().Delete(t.Context(), "projects/001"); err != nil {
 			t.Fatal(err)
 		}
-		return boom
+		return errBoom
 	})
-	assertErr(t, err, boom)
+	assertErr(t, err, errBoom)
 
 	assertEqual(t, mustGet(t, s, "projects/001"), project(1))
 	_, err = s.Projects().Get(t.Context(), "projects/002")

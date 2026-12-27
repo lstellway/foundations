@@ -506,7 +506,10 @@ type DeleteProjectRequest struct {
 	// Resource name, in the form "projects/{project}".
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// When set, the delete fails if the project's etag no longer matches.
-	Etag          string `protobuf:"bytes,2,opt,name=etag,proto3" json:"etag,omitempty"`
+	Etag string `protobuf:"bytes,2,opt,name=etag,proto3" json:"etag,omitempty"`
+	// Also delete the project's issues. Without it, deleting a project that
+	// has issues fails.
+	Force         bool `protobuf:"varint,3,opt,name=force,proto3" json:"force,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -553,6 +556,13 @@ func (x *DeleteProjectRequest) GetEtag() string {
 		return x.Etag
 	}
 	return ""
+}
+
+func (x *DeleteProjectRequest) GetForce() bool {
+	if x != nil {
+		return x.Force
+	}
+	return false
 }
 
 type DeleteProjectResponse struct {
@@ -625,10 +635,11 @@ const file_pm_v1_project_proto_rawDesc = "" +
 	"\vupdate_mask\x18\x02 \x01(\v2\x1a.google.protobuf.FieldMaskR\n" +
 	"updateMask\"A\n" +
 	"\x15UpdateProjectResponse\x12(\n" +
-	"\aproject\x18\x01 \x01(\v2\x0e.pm.v1.ProjectR\aproject\">\n" +
+	"\aproject\x18\x01 \x01(\v2\x0e.pm.v1.ProjectR\aproject\"T\n" +
 	"\x14DeleteProjectRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
-	"\x04etag\x18\x02 \x01(\tR\x04etag\"\x17\n" +
+	"\x04etag\x18\x02 \x01(\tR\x04etag\x12\x14\n" +
+	"\x05force\x18\x03 \x01(\bR\x05force\"\x17\n" +
 	"\x15DeleteProjectResponse2\x8a\x03\n" +
 	"\x0eProjectService\x12J\n" +
 	"\rCreateProject\x12\x1b.pm.v1.CreateProjectRequest\x1a\x1c.pm.v1.CreateProjectResponse\x12F\n" +

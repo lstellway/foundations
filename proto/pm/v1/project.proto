@@ -20,10 +20,12 @@ service ProjectService {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
 
-  // UpdateProject changes the fields named in update_mask.
+  // UpdateProject changes the fields named in update_mask. If that changes
+  // nothing, it returns the project as is, with the same etag and update_time.
   rpc UpdateProject(UpdateProjectRequest) returns (UpdateProjectResponse);
 
-  // DeleteProject permanently deletes a project.
+  // DeleteProject permanently deletes a project. It fails if the project has
+  // issues, unless force is set.
   rpc DeleteProject(DeleteProjectRequest) returns (DeleteProjectResponse);
 }
 
@@ -94,6 +96,9 @@ message DeleteProjectRequest {
   string name = 1;
   // When set, the delete fails if the project's etag no longer matches.
   string etag = 2;
+  // Also delete the project's issues. Without it, deleting a project that
+  // has issues fails.
+  bool force = 3;
 }
 
 message DeleteProjectResponse {}

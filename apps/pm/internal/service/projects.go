@@ -1,27 +1,21 @@
-// Package service is the pm app's API layer. It implements the methods
-// defined in proto/pm/v1 and holds every business rule: validation,
-// defaults, resource names, update masks and concurrency checks.
-//
-// It does not know which protocol is calling it. It reports problems as
-// errs.Error values, which each protocol adapter translates.
 package service
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/lstellway/foundations/apps/pm/internal/storage"
 	pmv1 "github.com/lstellway/foundations/gen/pm/v1"
 	"github.com/lstellway/foundations/platform/errs"
+	"github.com/lstellway/foundations/platform/fieldmask"
 	"github.com/lstellway/foundations/platform/pagination"
 )
 
@@ -68,7 +62,7 @@ func (s *Projects) CreateProject(ctx context.Context, req *pmv1.CreateProjectReq
 }
 
 func (s *Projects) GetProject(ctx context.Context, req *pmv1.GetProjectRequest) (*pmv1.GetProjectResponse, error) {
-	project, err := s.get(ctx, s.store, req.GetName())
+	project, err := getProject(ctx, s.store, "name", req.GetName())
 	if err != nil {
 		return nil, err
 	}
@@ -97,27 +91,25 @@ func (s *Projects) UpdateProject(ctx context.Context, req *pmv1.UpdateProjectReq
 	if in == nil {
 		return nil, errs.New(errs.InvalidArgument, "project is required")
 	}
-	paths, err := resolveMask(in, req.GetUpdateMask().GetPaths())
+	paths, err := fieldmask.Resolve(in, req.GetUpdateMask().GetPaths(), updatableProjectFields)
 	if err != nil {
 		return nil, err
 	}
 
 	var updated *pmv1.Project
 	err = s.store.Atomic(ctx, func(tx storage.Store) error {
-		project, err := s.get(ctx, tx, in.GetName())
+		project, err := getProject(ctx, tx, "project.name", in.GetName())
 		if err != nil {
 			return err
 		}
 		if err := checkEtag(in.GetEtag(), project); err != nil {
 			return err
 		}
-		for _, path := range paths {
-			switch path {
-			case "display_name":
-				project.DisplayName = in.GetDisplayName()
-			case "description":
-				project.Description = in.GetDescription()
-			}
+		before := proto.CloneOf(project)
+		fieldmask.Apply(project, in, paths)
+		if proto.Equal(project, before) {
+			updated = project // Nothing changed: keep the etag so others' stay valid.
+			return nil
 		}
 		if err := validateProject(project); err != nil {
 			return err
@@ -138,12 +130,22 @@ func (s *Projects) UpdateProject(ctx context.Context, req *pmv1.UpdateProjectReq
 
 func (s *Projects) DeleteProject(ctx context.Context, req *pmv1.DeleteProjectRequest) (*pmv1.DeleteProjectResponse, error) {
 	err := s.store.Atomic(ctx, func(tx storage.Store) error {
-		project, err := s.get(ctx, tx, req.GetName())
+		project, err := getProject(ctx, tx, "name", req.GetName())
 		if err != nil {
 			return err
 		}
 		if err := checkEtag(req.GetEtag(), project); err != nil {
 			return err
+		}
+		if !req.GetForce() {
+			issues, err := tx.Issues().List(ctx, storage.IssueQuery{Project: project.GetName(), Limit: 1})
+			if err != nil {
+				return fmt.Errorf("list issues: %w", err)
+			}
+			if len(issues) > 0 {
+				return errs.New(errs.FailedPrecondition,
+					"project %q still has issues; set force to delete them with the project", project.GetName())
+			}
 		}
 		if err := tx.Projects().Delete(ctx, project.GetName()); err != nil {
 			return fmt.Errorf("delete project: %w", err)
@@ -156,9 +158,10 @@ func (s *Projects) DeleteProject(ctx context.Context, req *pmv1.DeleteProjectReq
 	return &pmv1.DeleteProjectResponse{}, nil
 }
 
-// get loads a project by resource name, validating the name first.
-func (s *Projects) get(ctx context.Context, store storage.Store, name string) (*pmv1.Project, error) {
-	if err := validateProjectName(name); err != nil {
+// getProject loads a project by resource name, validating the name in the
+// request field named field first.
+func getProject(ctx context.Context, store storage.Store, field, name string) (*pmv1.Project, error) {
+	if err := validateProjectName(field, name); err != nil {
 		return nil, err
 	}
 	project, err := store.Projects().Get(ctx, name)
@@ -171,10 +174,12 @@ func (s *Projects) get(ctx context.Context, store storage.Store, name string) (*
 	return project, nil
 }
 
-func validateProjectName(name string) error {
+// validateProjectName checks the project name in the request field named
+// field.
+func validateProjectName(field, name string) error {
 	id, ok := strings.CutPrefix(name, "projects/")
 	if !ok || id == "" || strings.Contains(id, "/") {
-		return errs.New(errs.InvalidArgument, `name must look like "projects/{project}", got %q`, name)
+		return errs.New(errs.InvalidArgument, `%s must look like "projects/{project}", got %q`, field, name)
 	}
 	return nil
 }
@@ -193,43 +198,3 @@ func validateProject(p *pmv1.Project) error {
 
 // updatableProjectFields lists the fields UpdateProject may change.
 var updatableProjectFields = []string{"display_name", "description"}
-
-// resolveMask turns an update mask into the list of fields to change.
-// An empty mask means every non-empty updatable field in the request; "*"
-// means all updatable fields, which lets a caller clear fields.
-func resolveMask(in *pmv1.Project, paths []string) ([]string, error) {
-	switch {
-	case len(paths) == 0:
-		var set []string
-		if in.GetDisplayName() != "" {
-			set = append(set, "display_name")
-		}
-		if in.GetDescription() != "" {
-			set = append(set, "description")
-		}
-		return set, nil
-	case slices.Contains(paths, "*"):
-		if len(paths) > 1 {
-			return nil, errs.New(errs.InvalidArgument, `update_mask "*" cannot be combined with other fields`)
-		}
-		return updatableProjectFields, nil
-	}
-	for _, path := range paths {
-		if !slices.Contains(updatableProjectFields, path) {
-			return nil, errs.New(errs.InvalidArgument, "field %q cannot be updated; updatable fields: %s",
-				path, strings.Join(updatableProjectFields, ", "))
-		}
-	}
-	return paths, nil
-}
-
-// checkEtag fails if the caller sent an etag that no longer matches.
-func checkEtag(etag string, current *pmv1.Project) error {
-	if etag != "" && etag != current.GetEtag() {
-		return errs.New(errs.Aborted, "project %q was changed by another request; fetch it and retry", current.GetName())
-	}
-	return nil
-}
-
-// newEtag returns a random value; etags are compared, never parsed.
-func newEtag() string { return rand.Text() }
