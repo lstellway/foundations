@@ -1,6 +1,7 @@
 package storagetest
 
 import (
+	"context"
 	"fmt"
 	"testing"
 	"time"
@@ -11,6 +12,8 @@ import (
 
 	"github.com/lstellway/foundations/apps/pm/internal/storage"
 	pmv1 "github.com/lstellway/foundations/gen/pm/v1"
+	"github.com/lstellway/foundations/platform/listing"
+	"github.com/lstellway/foundations/platform/listing/listingtest"
 )
 
 // issue returns issue number n of project(p), ranked by rnk.
@@ -28,6 +31,7 @@ func issue(p, n int, rnk string) *pmv1.Issue {
 		CreateTime:  ts,
 		UpdateTime:  ts,
 		Etag:        fmt.Sprintf("etag-%d", n),
+		Creator:     "users/u2",
 	}
 }
 
@@ -116,7 +120,7 @@ func testIssueNextNumber(t *testing.T, s storage.Store) {
 		t.Errorf("numbers mismatch (-want +got):\n%s", diff)
 	}
 
-	_, err := s.Issues().NextNumber(ctx, "projects/missing")
+	_, err := s.Issues().NextNumber(ctx, project(9).GetName())
 	assertErr(t, err, storage.ErrNotFound)
 }
 
@@ -125,51 +129,34 @@ func testIssueList(t *testing.T, s storage.Store) {
 	mustCreate(t, s, project(1))
 	mustCreate(t, s, project(2))
 
-	// Ranks deliberately disagree with numbers and insertion order.
-	i1 := issue(1, 1, "a3")
-	i2 := issue(1, 2, "a1")
-	i2.Status = pmv1.Issue_STATUS_DONE
-	i2.Labels = nil
-	i3 := issue(1, 3, "a2")
-	i3.Status = pmv1.Issue_STATUS_BACKLOG
-	i3.Labels = []string{"ui"}
-	i4 := issue(1, 4, "a0V")
-	for _, i := range []*pmv1.Issue{i1, i2, i3, i4, issue(2, 1, "a0")} {
-		mustCreateIssue(t, s, i)
+	// Values tie and vary so that every filter and order has something to
+	// tell apart. Ranks disagree with numbers and insertion order.
+	var issues []*pmv1.Issue
+	for n := range 10 {
+		i := issue(1, n+1, fmt.Sprintf("a%d", (n*7)%10))
+		i.Title = []string{"Fix", "Write", "fix", ""}[n%4]
+		i.Status = pmv1.Issue_Status(n % 6)
+		i.Priority = pmv1.Issue_Priority((n * 3) % 5)
+		i.DueDate = []string{"2026-02-03", "", "2026-01-15", "2026-02-03", ""}[n%5]
+		i.Labels = [][]string{{"bug", "ui"}, nil, {"ui"}, {"bug"}}[n%4]
+		i.Creator = []string{"users/u1", "users/u2", "users/u3"}[n%3]
+		i.CreateTime = timestamppb.New(epoch.Add(time.Duration(n/3) * time.Minute))
+		i.UpdateTime = timestamppb.New(epoch.Add(time.Duration(n%4) * time.Hour))
+		issues = append(issues, i)
 	}
+	for _, i := range []int{4, 9, 0, 7, 2, 5, 1, 8, 3, 6} {
+		mustCreateIssue(t, s, issues[i])
+	}
+	mustCreateIssue(t, s, issue(2, 1, "a0")) // In another project: never listed.
 
-	p := project(1).GetName()
-	name := func(n int) string { return fmt.Sprintf("%s/issues/%d", p, n) }
-	tests := []struct {
-		desc string
-		q    storage.IssueQuery
-		want []string
-	}{
-		{"all", storage.IssueQuery{Project: p, Limit: 10}, []string{name(4), name(2), name(3), name(1)}},
-		{"limit", storage.IssueQuery{Project: p, Limit: 2}, []string{name(4), name(2)}},
-		{"after", storage.IssueQuery{Project: p, After: "a1", Limit: 10}, []string{name(3), name(1)}},
-		{"after last", storage.IssueQuery{Project: p, After: "a3", Limit: 10}, []string{}},
-		{"reverse", storage.IssueQuery{Project: p, Reverse: true, Limit: 2}, []string{name(1), name(3)}},
-		{"reverse after", storage.IssueQuery{Project: p, After: "a2", Reverse: true, Limit: 10}, []string{name(2), name(4)}},
-		{"statuses", storage.IssueQuery{Project: p, Statuses: []pmv1.Issue_Status{pmv1.Issue_STATUS_DONE, pmv1.Issue_STATUS_BACKLOG}, Limit: 10}, []string{name(2), name(3)}},
-		{"label", storage.IssueQuery{Project: p, Label: "ui", Limit: 10}, []string{name(4), name(3), name(1)}},
-		{"label and status", storage.IssueQuery{Project: p, Label: "bug", Statuses: []pmv1.Issue_Status{pmv1.Issue_STATUS_TODO}, Limit: 10}, []string{name(4), name(1)}},
-		{"unknown label", storage.IssueQuery{Project: p, Label: "u", Limit: 10}, []string{}},
-		{"other project", storage.IssueQuery{Project: project(2).GetName(), Limit: 10}, []string{project(2).GetName() + "/issues/1"}},
-		{"no such project", storage.IssueQuery{Project: "projects/missing", Limit: 10}, []string{}},
-	}
-	for _, tt := range tests {
-		got, err := s.Issues().List(ctx, tt.q)
-		if err != nil {
-			t.Fatalf("%s: %v", tt.desc, err)
-		}
-		if diff := cmp.Diff(tt.want, issueNames(got)); diff != "" {
-			t.Errorf("%s: mismatch (-want +got):\n%s", tt.desc, diff)
-		}
-	}
+	listingtest.Check(t, storage.IssueSchema, issues, func(q listing.Query) ([]*pmv1.Issue, error) {
+		return s.Issues().List(ctx, project(1).GetName(), q)
+	})
 
-	all, _ := s.Issues().List(ctx, storage.IssueQuery{Project: p, Limit: 1})
-	assertEqual(t, all[0], i4)
+	got, err := s.Issues().List(ctx, project(9).GetName(), listing.Query{Order: byName(storage.IssueSchema), Limit: 10})
+	if err != nil || len(got) != 0 {
+		t.Errorf("List in a missing project = %v, %v; want nothing", got, err)
+	}
 }
 
 func testIssueUpdate(t *testing.T, s storage.Store) {
@@ -223,7 +210,7 @@ func testIssueNoAliasing(t *testing.T, s storage.Store) {
 
 	got := mustGetIssue(t, s, i.Name)
 	got.Labels[0] = "changed after get"
-	listed, err := s.Issues().List(t.Context(), storage.IssueQuery{Project: project(1).GetName(), Limit: 1})
+	listed, err := s.Issues().List(t.Context(), project(1).GetName(), listing.Query{Order: byName(storage.IssueSchema), Limit: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,11 +241,13 @@ func testAtomicRollbackIssues(t *testing.T, s storage.Store) {
 	mustCreate(t, s, project(1))
 	p := project(1).GetName()
 
-	err := s.Atomic(ctx, func(tx storage.Store) error {
-		if _, err := tx.Issues().NextNumber(ctx, p); err != nil {
+	err := s.Atomic(ctx, func(ctx context.Context) error {
+		if _, err := s.Issues().NextNumber(ctx, p); err != nil {
 			t.Fatal(err)
 		}
-		mustCreateIssue(t, tx, issue(1, 1, "a0"))
+		if err := s.Issues().Create(ctx, issue(1, 1, "a0")); err != nil {
+			t.Fatal(err)
+		}
 		return errBoom
 	})
 	assertErr(t, err, errBoom)

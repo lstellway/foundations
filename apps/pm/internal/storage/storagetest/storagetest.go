@@ -7,6 +7,7 @@
 package storagetest
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"testing"
@@ -19,6 +20,8 @@ import (
 
 	"github.com/lstellway/foundations/apps/pm/internal/storage"
 	pmv1 "github.com/lstellway/foundations/gen/pm/v1"
+	"github.com/lstellway/foundations/platform/listing"
+	"github.com/lstellway/foundations/platform/listing/listingtest"
 )
 
 // Run runs the suite. newStore must return an empty store.
@@ -48,15 +51,25 @@ var errBoom = errors.New("boom")
 
 var epoch = time.Date(2026, 1, 2, 3, 4, 5, 123456789, time.UTC)
 
+// workspace is where the suite's projects live, unless a test says
+// otherwise. The pm store does not check that workspaces exist: they live in
+// the accounts store.
+const workspace = "workspaces/w1"
+
 func project(n int) *pmv1.Project {
+	return projectIn(workspace, n)
+}
+
+func projectIn(workspace string, n int) *pmv1.Project {
 	ts := timestamppb.New(epoch.Add(time.Duration(n) * time.Second))
 	return &pmv1.Project{
-		Name:        fmt.Sprintf("projects/%03d", n),
+		Name:        fmt.Sprintf("%s/projects/%03d", workspace, n),
 		DisplayName: fmt.Sprintf("Project %d", n),
 		Description: "Description",
 		CreateTime:  ts,
 		UpdateTime:  ts,
 		Etag:        fmt.Sprintf("etag-%d", n),
+		Creator:     "users/u1",
 	}
 }
 
@@ -103,50 +116,48 @@ func testProjectCreateDuplicate(t *testing.T, s storage.Store) {
 
 func testProjectNotFound(t *testing.T, s storage.Store) {
 	ctx := t.Context()
-	_, err := s.Projects().Get(ctx, "projects/missing")
+	missing := project(9).GetName()
+	_, err := s.Projects().Get(ctx, missing)
 	assertErr(t, err, storage.ErrNotFound)
-	assertErr(t, s.Projects().Update(ctx, &pmv1.Project{Name: "projects/missing"}), storage.ErrNotFound)
-	assertErr(t, s.Projects().Delete(ctx, "projects/missing"), storage.ErrNotFound)
+	assertErr(t, s.Projects().Update(ctx, project(9)), storage.ErrNotFound)
+	assertErr(t, s.Projects().Delete(ctx, missing), storage.ErrNotFound)
 }
 
 func testProjectList(t *testing.T, s storage.Store) {
 	ctx := t.Context()
+	// Values tie and vary so that every filter and order has something to
+	// tell apart.
+	var projects []*pmv1.Project
+	for n := range 8 {
+		p := project(n + 1)
+		p.DisplayName = []string{"Home", "Garden", "home", ""}[n%4]
+		p.Creator = []string{"users/u1", "users/u2"}[n%2]
+		p.CreateTime = timestamppb.New(epoch.Add(time.Duration(n/2) * time.Second))
+		p.UpdateTime = timestamppb.New(epoch.Add(time.Duration(n%3) * time.Hour))
+		projects = append(projects, p)
+	}
 	// Insert out of order to check that List sorts.
-	for _, n := range []int{3, 1, 5, 2, 4} {
-		mustCreate(t, s, project(n))
+	for _, i := range []int{3, 0, 5, 7, 1, 6, 2, 4} {
+		mustCreate(t, s, projects[i])
 	}
+	// Projects in other workspaces are never listed, even when their names
+	// sort in between.
+	mustCreate(t, s, projectIn("workspaces/w0", 9))
+	mustCreate(t, s, projectIn("workspaces/w2", 10))
+	mustCreate(t, s, projectIn("workspaces/w1x", 11))
 
-	names := func(ps []*pmv1.Project) []string {
-		out := make([]string, len(ps))
-		for i, p := range ps {
-			out[i] = p.GetName()
-		}
-		return out
-	}
+	listingtest.Check(t, storage.ProjectSchema, projects, func(q listing.Query) ([]*pmv1.Project, error) {
+		return s.Projects().List(ctx, workspace, q)
+	})
 
-	tests := []struct {
-		after string
-		limit int
-		want  []string
-	}{
-		{"", 10, []string{"projects/001", "projects/002", "projects/003", "projects/004", "projects/005"}},
-		{"", 2, []string{"projects/001", "projects/002"}},
-		{"projects/002", 2, []string{"projects/003", "projects/004"}},
-		{"projects/005", 2, []string{}},
+	got, err := s.Projects().List(ctx, "workspaces/none", listing.Query{Order: byName(storage.ProjectSchema), Limit: 10})
+	if err != nil || len(got) != 0 {
+		t.Errorf("List in an empty workspace = %v, %v; want nothing", got, err)
 	}
-	for _, tt := range tests {
-		got, err := s.Projects().List(ctx, tt.after, tt.limit)
-		if err != nil {
-			t.Fatalf("List(%q, %d): %v", tt.after, tt.limit, err)
-		}
-		if diff := cmp.Diff(tt.want, names(got)); diff != "" {
-			t.Errorf("List(%q, %d) mismatch (-want +got):\n%s", tt.after, tt.limit, diff)
-		}
-	}
-
-	all, _ := s.Projects().List(ctx, "", 1)
-	assertEqual(t, all[0], project(1))
 }
+
+// byName is the order every schema allows.
+func byName(s *listing.Schema) []listing.Key { return s.MustParseOrderBy("name") }
 
 func testProjectUpdate(t *testing.T, s storage.Store) {
 	original := project(1)
@@ -170,12 +181,12 @@ func testProjectUpdate(t *testing.T, s storage.Store) {
 func testProjectDelete(t *testing.T, s storage.Store) {
 	mustCreate(t, s, project(1))
 	mustCreate(t, s, project(2))
-	if err := s.Projects().Delete(t.Context(), "projects/001"); err != nil {
+	if err := s.Projects().Delete(t.Context(), project(1).GetName()); err != nil {
 		t.Fatal(err)
 	}
-	_, err := s.Projects().Get(t.Context(), "projects/001")
+	_, err := s.Projects().Get(t.Context(), project(1).GetName())
 	assertErr(t, err, storage.ErrNotFound)
-	mustGet(t, s, "projects/002")
+	mustGet(t, s, project(2).GetName())
 }
 
 func testProjectNoAliasing(t *testing.T, s storage.Store) {
@@ -190,40 +201,46 @@ func testProjectNoAliasing(t *testing.T, s storage.Store) {
 }
 
 func testAtomicCommit(t *testing.T, s storage.Store) {
-	err := s.Atomic(t.Context(), func(tx storage.Store) error {
-		mustCreate(t, tx, project(1))
+	err := s.Atomic(t.Context(), func(ctx context.Context) error {
+		if err := s.Projects().Create(ctx, project(1)); err != nil {
+			t.Fatal(err)
+		}
 		// Reads inside the unit of work see its own writes.
-		mustGet(t, tx, "projects/001")
+		if _, err := s.Projects().Get(ctx, project(1).GetName()); err != nil {
+			t.Fatal(err)
+		}
 		// Nested Atomic joins the same unit of work.
-		return tx.Atomic(t.Context(), func(tx storage.Store) error {
-			return tx.Projects().Create(t.Context(), project(2))
+		return s.Atomic(ctx, func(ctx context.Context) error {
+			return s.Projects().Create(ctx, project(2))
 		})
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	mustGet(t, s, "projects/001")
-	mustGet(t, s, "projects/002")
+	mustGet(t, s, project(1).GetName())
+	mustGet(t, s, project(2).GetName())
 }
 
 func testAtomicRollback(t *testing.T, s storage.Store) {
 	mustCreate(t, s, project(1))
 
-	err := s.Atomic(t.Context(), func(tx storage.Store) error {
-		mustCreate(t, tx, project(2))
-		changed := project(1)
-		changed.DisplayName = "changed"
-		if err := tx.Projects().Update(t.Context(), changed); err != nil {
+	err := s.Atomic(t.Context(), func(ctx context.Context) error {
+		if err := s.Projects().Create(ctx, project(2)); err != nil {
 			t.Fatal(err)
 		}
-		if err := tx.Projects().Delete(t.Context(), "projects/001"); err != nil {
+		changed := project(1)
+		changed.DisplayName = "changed"
+		if err := s.Projects().Update(ctx, changed); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Projects().Delete(ctx, project(1).GetName()); err != nil {
 			t.Fatal(err)
 		}
 		return errBoom
 	})
 	assertErr(t, err, errBoom)
 
-	assertEqual(t, mustGet(t, s, "projects/001"), project(1))
-	_, err = s.Projects().Get(t.Context(), "projects/002")
+	assertEqual(t, mustGet(t, s, project(1).GetName()), project(1))
+	_, err = s.Projects().Get(t.Context(), project(2).GetName())
 	assertErr(t, err, storage.ErrNotFound)
 }

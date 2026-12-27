@@ -1,0 +1,29 @@
+# Configuration for api-linter (https://linter.aip.dev), run by `make lint`.
+# These rules are off because the API departs from them on purpose. Rules
+# broken in one place are disabled there, with the reason, instead.
+- included_paths: ["**/*.proto"]
+  disabled_rules:
+    # Every RPC returns its own XxxResponse message (buf lint's STANDARD
+    # rules), so fields can be added later. That fails the AIP rules that
+    # expect the bare resource or Empty, and the rules that find a resource's
+    # Get method or Update field through that response.
+    - core::0131::response-message-name
+    - core::0133::response-message-name
+    - core::0134::response-message-name
+    - core::0135::response-message-name
+    - core::0121::resource-must-support-get
+    - core::0134::request-required-fields
+    # The server assigns every resource ID; callers never choose one.
+    - core::0133::request-id-field
+    # Connect serves every RPC over HTTP without transcoding rules.
+    - core::0127::http-annotation
+    # Hints for generated client libraries, which we don't publish.
+    - core::0131::method-signature
+    - core::0132::method-signature
+    - core::0133::method-signature
+    - core::0134::method-signature
+    - core::0135::method-signature
+    # No Java code is generated.
+    - core::0191::java-multiple-files
+    - core::0191::java-outer-classname
+    - core::0191::java-package

@@ -1,4 +1,8 @@
-.PHONY: all generate lint test check-generated
+# bash with pipefail, so a failing command in a pipe fails the recipe.
+SHELL := bash
+.SHELLFLAGS := -eo pipefail -c
+
+.PHONY: all generate lint api-lint test check-generated
 
 all: generate lint test
 
@@ -7,10 +11,19 @@ generate:
 	buf format -w
 	buf generate
 
-lint:
+lint: api-lint
 	buf lint
 	go vet ./...
 	@test -z "$$(gofmt -l .)" || (echo "gofmt needed:"; gofmt -l .; exit 1)
+
+# Checks proto/ against Google's API design guide (aip.dev). The linter is
+# pinned in tools/go.mod. Rules we depart from everywhere are listed in
+# api-linter.yaml; rules broken in one place are disabled there, with a reason.
+api-lint:
+	buf build --as-file-descriptor-set -o - | (cd proto && \
+		go tool -modfile=../tools/go.mod api-linter --config ../api-linter.yaml \
+		--set-exit-status --skip-compilation --descriptor-set-in /dev/stdin \
+		--output-format github $$(find . -name '*.proto' | sed 's|^\./||' | sort))
 
 test:
 	go test -race ./...

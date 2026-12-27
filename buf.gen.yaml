@@ -2,6 +2,9 @@ version: v2
 clean: true
 managed:
   enabled: true
+  disable:
+    # Generated Go for googleapis lives in google.golang.org/genproto.
+    - module: buf.build/googleapis/googleapis
   override:
     - file_option: go_package_prefix
       value: github.com/lstellway/foundations/gen

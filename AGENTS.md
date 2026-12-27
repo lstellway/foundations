@@ -12,25 +12,43 @@ make generate          # after any change under proto/
 go test ./apps/pm/...  # one app
 go test -run TestName ./path/to/pkg
 go run ./apps/pm/cmd/pm-server -db pm.db   # omit -db for an in-memory store
+go run ./apps/pm/cmd/pm-server create-user -db pm.db -email you@example.com -name You -admin
+go run ./apps/pm/cmd/pm-server create-key -db pm.db -email you@example.com -name Laptop
 ```
 
+Without `-db`, the server logs an API key for a throwaway admin. Send keys as
+`Authorization: Bearer <key>`.
+
 Requires Go (version in `go.mod`) and `buf`. The protoc plugins are pinned in
-`go.mod`'s `tool` block; don't install them separately.
+`go.mod`'s `tool` block and api-linter in `tools/go.mod`; don't install them
+separately.
 
 ## Keep the layers apart
 
-- Business rules (validation, defaults, etag checks, name assignment) belong in
-  `internal/service`. Not in storage, not in a protocol adapter.
+- Business rules (who may do what, validation, defaults, etag checks, name
+  assignment) belong in the service. Not in storage, not in a protocol adapter.
+- Every service method checks access first. App methods call
+  `Authorizer.Authorize` with the workspace in the resource name and the role
+  they need (viewer to read, editor to change). An unchecked method is a
+  security bug: `authz_test.go` calls each method as each role, so add new
+  methods there.
 - The service returns `platform/errs` errors (`errs.New`, `errs.Wrap`). Never
   return protocol errors such as `*connect.Error` from it.
 - Storage returns its sentinel errors (`storage.ErrNotFound`,
   `storage.ErrAlreadyExists`). The service turns them into `errs` codes.
-- Adapters (`platform/connectx`, `platform/mcpx`, `internal/mcptools`, `cmd/`)
-  only translate. If an adapter needs an `if` about the domain, that rule
-  belongs in the service.
+- Adapters (`platform/connectx`, `platform/mcpx`, `platform/auth`'s middleware,
+  `internal/mcptools`, `cmd/`) only translate. They pass credentials on but never
+  reject a request themselves. If an adapter needs an `if` about the domain,
+  that rule belongs in the service.
 - Reuse the shared conventions in `platform/` instead of re-implementing them:
-  `fieldmask` for Update methods, `pagination` for List, `rank` for manual
-  ordering.
+  `fieldmask` for Update methods, `listing` and `pagination` for List, `rank`
+  for manual ordering, `resname` for parsing resource names, `accounts` for
+  users, workspaces and access.
+- A List method checks access, then calls `pager.Parse` with the resource's
+  schema and the parent the caller may see, rewrites `users/me` in user
+  fields (`Caller.ReplaceMe` with `listing.MapValues`), calls the store, and
+  finishes with `pagination.Page`. The parent goes into the page token, so a
+  token from one caller's list is useless in another's.
 - Code moves to `platform/` only when it has nothing app-specific in it.
   An app never imports another app.
 
@@ -43,6 +61,14 @@ Requires Go (version in `go.mod`) and `buf`. The protoc plugins are pinned in
   `update_mask`, `etag`, paging.
 - Treat published fields as permanent: don't renumber, retype or reuse them.
   To remove one, `reserve` its number and name. CI runs `buf breaking` on PRs.
+- `make lint` runs Google's api-linter. Annotate every resource
+  (`google.api.resource`), every reference to one (`resource_reference`) and
+  every field's behavior (`REQUIRED`, `OPTIONAL`, `OUTPUT_ONLY`,
+  `IMMUTABLE`), and comment everything. To break a rule in one place,
+  disable it there with a `(-- api-linter: rule=disabled ... --)` comment
+  that says why; rules we break everywhere are in `api-linter.yaml`.
+- Fields the server sets (a user's `state`) are `OUTPUT_ONLY`. Change them
+  with a state method such as `DisableUser`, not through Update.
 - Mark read-only methods `option idempotency_level = NO_SIDE_EFFECTS;`. This
   lets them be called with HTTP GET.
 
@@ -53,28 +79,51 @@ Requires Go (version in `go.mod`) and `buf`. The protoc plugins are pinned in
   `sqlite`). Each store's tests run the shared suite.
 - Stores must not alias messages. Clone what you save and what you return
   (`proto.CloneOf`).
-- Work that must succeed or fail together goes in `Store.Atomic`. Inside it, use
-  the `Store` passed to the callback, not the outer one.
-- SQLite migrations are numbered files in `sqlite/migrations/`, applied in
-  order. Never edit one that has been committed; add a new file. Tables are
-  `STRICT`, and times are stored as Unix nanoseconds.
+- Work that must succeed or fail together goes in `Store.Atomic`. The unit of
+  work travels in the context passed to the callback: call store methods with
+  that context, never the outer one. Name it `ctx` so it hides the outer one.
+  With the memory store, the outer context deadlocks; with SQLite, it runs
+  outside the transaction.
+- An app's stores and the accounts store share one database
+  (`platform/sqlitedb` or `platform/memdb`), so a unit of work can span them.
+  Each module keeps its own tables and migrations, with no foreign keys
+  between modules.
+- SQLite migrations are numbered files in each module's `sqlite/migrations/`,
+  applied in order. Never edit one that has been committed; add a new file.
+  Tables are `STRICT`, and times are stored as Unix nanoseconds.
+- `List` is the only way to find records: no `GetByEmail` and the like. To
+  find by a new field, add it to the resource's `listing.Schema` in
+  `storage.go`. Each store's `List` takes a `listing.Query` (filter, order,
+  cursor, limit) plus the parent it is scoped to. An empty parent lists
+  nothing. The memory store applies it with `listing.Select`; SQLite maps
+  fields to columns with `sqlitedb.Columns` (checked against the schema in
+  `New`) and needs an index for each sortable field. `storagetest` checks
+  every List with `listingtest.Check`, which compares random filters, orders
+  and page walks against the reference rules.
 - Keep the build free of cgo. That's why the SQLite driver is `modernc.org/sqlite`.
 
 ## Tests
 
-- Service tests use the memory store and set `s.now` to a fixed clock.
+- Service tests use the memory store and set `s.now` to a fixed clock. pm's
+  business-rule tests use `allowAll` in place of accounts; access is tested
+  with the real accounts service in `authz_test.go`. Accounts has its own
+  `authz_test.go`, calling every method as every kind of caller.
 - Compare proto messages with `cmp.Diff(want, got, protocmp.Transform())`.
-- `apps/pm/cmd/pm-server/main_test.go` calls one service over Connect, gRPC and
-  MCP. When you add a service, extend it so every protocol is covered.
+- `apps/pm/cmd/pm-server/main_test.go` calls the services over Connect, gRPC
+  and MCP, with and without credentials. When you add a service, extend it so
+  every protocol is covered.
 - Run the race detector (`make test` does).
 
 ## MCP tools
 
-Expose a method to agents by registering it in `internal/mcptools` with a clear
-description. Set `ReadOnlyHint` on reads and `DestructiveHint` on deletes.
-Input and output schemas are built from the proto messages. Proto comments
-don't reach them, so the tool description must explain anything an agent
-needs to know about the fields.
+Expose a method to agents by registering it in `internal/mcptools` (or
+`platform/accounts/mcptools`) with a clear description. Methods that change who
+can reach what (users, members, API keys) stay off MCP. Set `ReadOnlyHint` on
+reads and `DestructiveHint` on deletes. Input and output schemas are built from
+the proto messages. Proto comments don't reach them, so the tool description
+must explain anything an agent needs to know about the fields. List tools
+include the schema's filter and order help (`Schema.Describe`, through the
+service's `...ListHelp` functions).
 
 ## CI
 

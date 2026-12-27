@@ -13,6 +13,7 @@ import (
 	"github.com/lstellway/foundations/apps/pm/internal/storage/memory"
 	pmv1 "github.com/lstellway/foundations/gen/pm/v1"
 	"github.com/lstellway/foundations/platform/errs"
+	"github.com/lstellway/foundations/platform/memdb"
 )
 
 var t0 = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -21,13 +22,14 @@ var t0 = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 // that ticks one second per call.
 func newServices(t *testing.T) (*Projects, *Issues) {
 	t.Helper()
-	store := memory.New()
+	store := memory.New(new(memdb.DB))
 	clock := t0
 	now := func() time.Time {
 		clock = clock.Add(time.Second)
 		return clock
 	}
-	projects, issues := NewProjects(store), NewIssues(store)
+	pager := newPager(t)
+	projects, issues := NewProjects(store, allowAll{}, pager), NewIssues(store, allowAll{}, pager)
 	projects.now, issues.now = now, now
 	return projects, issues
 }
@@ -87,14 +89,15 @@ func TestCreateIssue(t *testing.T) {
 		Priority:    pmv1.Issue_PRIORITY_HIGH,
 		DueDate:     "2026-03-01",
 		Labels:      []string{"bug", "auth"},
-		Name:        "projects/ignored/issues/99", // server-assigned fields are ignored
+		Name:        ws + "/projects/ignored/issues/99", // server-assigned fields are ignored
 		Rank:        "zzz",
 		Etag:        "ignored",
+		Creator:     "users/forged",
 	})
 	if first.GetName() != p+"/issues/1" {
 		t.Errorf("name = %q, want %q", first.GetName(), p+"/issues/1")
 	}
-	if first.GetEtag() == "" || first.GetEtag() == "ignored" || first.GetRank() == "zzz" {
+	if first.GetEtag() == "" || first.GetEtag() == "ignored" || first.GetRank() == "zzz" || first.GetCreator() != tester {
 		t.Errorf("server-assigned fields not set: %v", first)
 	}
 	if !first.GetCreateTime().AsTime().After(t0) || !first.GetCreateTime().AsTime().Equal(first.GetUpdateTime().AsTime()) {
@@ -142,8 +145,8 @@ func TestCreateIssueValidation(t *testing.T) {
 		want   errs.Code
 	}{
 		{"missing parent", "", issue(func(*pmv1.Issue) {}), errs.InvalidArgument},
-		{"bad parent", "projects/a/b", issue(func(*pmv1.Issue) {}), errs.InvalidArgument},
-		{"unknown project", "projects/missing", issue(func(*pmv1.Issue) {}), errs.NotFound},
+		{"bad parent", ws + "/projects/a/b", issue(func(*pmv1.Issue) {}), errs.InvalidArgument},
+		{"unknown project", ws + "/projects/missing", issue(func(*pmv1.Issue) {}), errs.NotFound},
 		{"missing issue", p, nil, errs.InvalidArgument},
 		{"empty title", p, issue(func(i *pmv1.Issue) { i.Title = " " }), errs.InvalidArgument},
 		{"long title", p, issue(func(i *pmv1.Issue) { i.Title = strings.Repeat("x", maxTitleLen+1) }), errs.InvalidArgument},
@@ -188,8 +191,9 @@ func TestGetIssueErrors(t *testing.T) {
 	projects, s := newServices(t)
 	p := create(t, projects, "P").GetName()
 	for _, name := range []string{
-		"", "projects/x", "projects/x/issues/", "projects/x/issues/0", "projects/x/issues/01",
-		"projects/x/issues/+1", "projects/x/issues/abc", "projects//issues/1", "projects/x/issues/1/extra",
+		"", "projects/x/issues/1", ws + "/projects/x", ws + "/projects/x/issues/", ws + "/projects/x/issues/0",
+		ws + "/projects/x/issues/01", ws + "/projects/x/issues/+1", ws + "/projects/x/issues/abc",
+		ws + "/projects//issues/1", ws + "/projects/x/issues/1/extra", "workspaces//projects/x/issues/1",
 	} {
 		_, err := s.GetIssue(t.Context(), &pmv1.GetIssueRequest{Name: name})
 		if errs.CodeOf(err) != errs.InvalidArgument {
@@ -203,11 +207,11 @@ func TestGetIssueErrors(t *testing.T) {
 func TestListIssues(t *testing.T) {
 	projects, s := newServices(t)
 	p := create(t, projects, "P").GetName()
-	createIssue(t, s, p, &pmv1.Issue{Title: "1", Labels: []string{"bug"}})
-	createIssue(t, s, p, &pmv1.Issue{Title: "2", Status: pmv1.Issue_STATUS_DONE})
-	createIssue(t, s, p, &pmv1.Issue{Title: "3", Status: pmv1.Issue_STATUS_IN_PROGRESS, Labels: []string{"bug", "ui"}})
-	createIssue(t, s, p, &pmv1.Issue{Title: "4", Status: pmv1.Issue_STATUS_CANCELED})
-	createIssue(t, s, p, &pmv1.Issue{Title: "5"})
+	createIssue(t, s, p, &pmv1.Issue{Title: "1", Labels: []string{"bug"}, Priority: pmv1.Issue_PRIORITY_LOW})
+	createIssue(t, s, p, &pmv1.Issue{Title: "2", Status: pmv1.Issue_STATUS_DONE, DueDate: "2026-03-01"})
+	createIssue(t, s, p, &pmv1.Issue{Title: "3", Status: pmv1.Issue_STATUS_IN_PROGRESS, Labels: []string{"bug", "ui"}, Priority: pmv1.Issue_PRIORITY_URGENT})
+	createIssue(t, s, p, &pmv1.Issue{Title: "4", Status: pmv1.Issue_STATUS_CANCELED, DueDate: "2026-01-31"})
+	createIssue(t, s, p, &pmv1.Issue{Title: "5", Priority: pmv1.Issue_PRIORITY_LOW})
 
 	// Pages, in creation order.
 	var pages [][]string
@@ -235,20 +239,51 @@ func TestListIssues(t *testing.T) {
 		}
 		return issueNumbers(resp.GetIssues())
 	}
-	open := []pmv1.Issue_Status{pmv1.Issue_STATUS_BACKLOG, pmv1.Issue_STATUS_TODO, pmv1.Issue_STATUS_IN_PROGRESS}
-	assertNumbers(t, list(&pmv1.ListIssuesRequest{Statuses: open}), "1", "3", "5")
-	assertNumbers(t, list(&pmv1.ListIssuesRequest{Label: "bug"}), "1", "3")
-	assertNumbers(t, list(&pmv1.ListIssuesRequest{Label: "bug", Statuses: open[2:]}), "3")
-
-	_, err := s.ListIssues(t.Context(), &pmv1.ListIssuesRequest{Parent: "projects/missing"})
-	assertCode(t, err, errs.NotFound)
-	_, err = s.ListIssues(t.Context(), &pmv1.ListIssuesRequest{Parent: p, Statuses: []pmv1.Issue_Status{0}})
-	assertCode(t, err, errs.InvalidArgument)
-	if err == nil || !strings.Contains(err.Error(), "must not contain STATUS_UNSPECIFIED") {
-		t.Errorf("error = %v, want it to explain the unspecified status", err)
+	open := `status = STATUS_BACKLOG OR status = STATUS_TODO OR status = STATUS_IN_PROGRESS`
+	assertNumbers(t, list(&pmv1.ListIssuesRequest{Filter: open}), "1", "3", "5")
+	assertNumbers(t, list(&pmv1.ListIssuesRequest{Filter: `labels:bug`}), "1", "3")
+	assertNumbers(t, list(&pmv1.ListIssuesRequest{Filter: `labels:bug AND status = STATUS_IN_PROGRESS`}), "3")
+	assertNumbers(t, list(&pmv1.ListIssuesRequest{Filter: `due_date < "2026-02-15"`}), "4")
+	assertNumbers(t, list(&pmv1.ListIssuesRequest{Filter: `due_date = ""`}), "1", "3", "5")
+	assertNumbers(t, list(&pmv1.ListIssuesRequest{Filter: `creator = "users/me"`}), "1", "2", "3", "4", "5")
+	if got := list(&pmv1.ListIssuesRequest{Filter: `creator = "users/someone-else"`}); len(got) != 0 {
+		t.Errorf("someone else's issues = %v, want none", got)
 	}
-	_, err = s.ListIssues(t.Context(), &pmv1.ListIssuesRequest{Parent: p, PageToken: "bad"})
-	assertCode(t, err, errs.InvalidArgument)
+	assertNumbers(t, list(&pmv1.ListIssuesRequest{OrderBy: "priority desc"}), "3", "1", "5", "2", "4")
+	assertNumbers(t, list(&pmv1.ListIssuesRequest{OrderBy: "due_date desc, title desc"}), "2", "4", "5", "3", "1")
+
+	// A filtered, sorted list pages like any other.
+	pages = nil
+	req := &pmv1.ListIssuesRequest{Parent: p, Filter: `NOT status = STATUS_DONE`, OrderBy: "title desc", PageSize: 3}
+	for {
+		resp, err := s.ListIssues(t.Context(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pages = append(pages, issueNumbers(resp.GetIssues()))
+		if req.PageToken = resp.GetNextPageToken(); req.PageToken == "" {
+			break
+		}
+		// A token works only with the request that produced it.
+		changed := &pmv1.ListIssuesRequest{Parent: p, Filter: `status = STATUS_DONE`, OrderBy: req.OrderBy, PageToken: req.PageToken}
+		_, err = s.ListIssues(t.Context(), changed)
+		assertCode(t, err, errs.InvalidArgument)
+	}
+	if diff := cmp.Diff([][]string{{"5", "4", "3"}, {"1"}}, pages); diff != "" {
+		t.Errorf("filtered pages mismatch (-want +got):\n%s", diff)
+	}
+
+	_, err := s.ListIssues(t.Context(), &pmv1.ListIssuesRequest{Parent: ws + "/projects/missing"})
+	assertCode(t, err, errs.NotFound)
+	for _, bad := range []*pmv1.ListIssuesRequest{
+		{Parent: p, PageToken: "bad"},
+		{Parent: p, Filter: `description = "x"`},
+		{Parent: p, Filter: `status = DONE`},
+		{Parent: p, OrderBy: "labels"},
+	} {
+		_, err = s.ListIssues(t.Context(), bad)
+		assertCode(t, err, errs.InvalidArgument)
+	}
 }
 
 func TestUpdateIssue(t *testing.T) {
@@ -278,6 +313,7 @@ func TestUpdateIssue(t *testing.T) {
 		Status: pmv1.Issue_STATUS_IN_PROGRESS, Priority: pmv1.Issue_PRIORITY_LOW,
 		DueDate: "2026-05-01", Labels: []string{"b", "c"}, Rank: orig.GetRank(),
 		CreateTime: orig.GetCreateTime(), UpdateTime: got.GetUpdateTime(), Etag: got.GetEtag(),
+		Creator: tester,
 	}
 	assertEqualProto(t, got, want)
 	if got.GetEtag() == orig.GetEtag() || !got.GetUpdateTime().AsTime().After(orig.GetUpdateTime().AsTime()) {
@@ -310,7 +346,7 @@ func TestUpdateIssueErrors(t *testing.T) {
 		want errs.Code
 	}{
 		{"no issue", &pmv1.UpdateIssueRequest{}, errs.InvalidArgument},
-		{"bad name", &pmv1.UpdateIssueRequest{Issue: &pmv1.Issue{Name: "projects/x", Title: "x"}}, errs.InvalidArgument},
+		{"bad name", &pmv1.UpdateIssueRequest{Issue: &pmv1.Issue{Name: ws + "/projects/x", Title: "x"}}, errs.InvalidArgument},
 		{"missing", &pmv1.UpdateIssueRequest{Issue: &pmv1.Issue{Name: p + "/issues/9", Title: "x"}}, errs.NotFound},
 		{"rank not updatable", &pmv1.UpdateIssueRequest{Issue: &pmv1.Issue{Name: i.GetName()}, UpdateMask: mask("rank")}, errs.InvalidArgument},
 		{"name not updatable", &pmv1.UpdateIssueRequest{Issue: &pmv1.Issue{Name: i.GetName()}, UpdateMask: mask("name")}, errs.InvalidArgument},

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -15,9 +14,11 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/lstellway/foundations/apps/pm/internal/storage"
+	accountsv1 "github.com/lstellway/foundations/gen/accounts/v1"
 	pmv1 "github.com/lstellway/foundations/gen/pm/v1"
 	"github.com/lstellway/foundations/platform/errs"
 	"github.com/lstellway/foundations/platform/fieldmask"
+	"github.com/lstellway/foundations/platform/listing"
 	"github.com/lstellway/foundations/platform/pagination"
 	"github.com/lstellway/foundations/platform/rank"
 )
@@ -34,17 +35,24 @@ var updatableIssueFields = []string{"title", "description", "status", "priority"
 
 // Issues implements pm.v1.IssueService.
 type Issues struct {
-	store storage.Store
-	now   func() time.Time
+	store  storage.Store
+	access Authorizer
+	pager  *pagination.Pager
+	now    func() time.Time
 }
 
-func NewIssues(store storage.Store) *Issues {
-	return &Issues{store: store, now: time.Now}
+func NewIssues(store storage.Store, access Authorizer, pager *pagination.Pager) *Issues {
+	return &Issues{store: store, access: access, pager: pager, now: time.Now}
 }
 
 func (s *Issues) CreateIssue(ctx context.Context, req *pmv1.CreateIssueRequest) (*pmv1.CreateIssueResponse, error) {
 	parent := req.GetParent()
-	if err := validateProjectName("parent", parent); err != nil {
+	workspace, err := parseProjectName("parent", parent)
+	if err != nil {
+		return nil, err
+	}
+	caller, err := s.access.Authorize(ctx, workspace, editor)
+	if err != nil {
 		return nil, err
 	}
 	in := req.GetIssue()
@@ -62,21 +70,22 @@ func (s *Issues) CreateIssue(ctx context.Context, req *pmv1.CreateIssueRequest) 
 		CreateTime:  now,
 		UpdateTime:  now,
 		Etag:        newEtag(),
+		Creator:     caller.User,
 	}
 	if err := validateIssue(issue); err != nil {
 		return nil, err
 	}
 
-	err := s.store.Atomic(ctx, func(tx storage.Store) error {
-		if _, err := getProject(ctx, tx, "parent", parent); err != nil {
+	err = s.store.Atomic(ctx, func(ctx context.Context) error {
+		if _, err := getProject(ctx, s.store, parent); err != nil {
 			return err
 		}
-		n, err := tx.Issues().NextNumber(ctx, parent)
+		n, err := s.store.Issues().NextNumber(ctx, parent)
 		if err != nil {
 			return fmt.Errorf("next issue number: %w", err)
 		}
 		// New issues go to the bottom of the order.
-		last, err := tx.Issues().List(ctx, storage.IssueQuery{Project: parent, Reverse: true, Limit: 1})
+		last, err := s.store.Issues().List(ctx, parent, listing.Query{Order: issuesByRankDesc, Limit: 1})
 		if err != nil {
 			return fmt.Errorf("list issues: %w", err)
 		}
@@ -88,7 +97,7 @@ func (s *Issues) CreateIssue(ctx context.Context, req *pmv1.CreateIssueRequest) 
 			return err
 		}
 		issue.Name = fmt.Sprintf("%s/issues/%d", parent, n)
-		if err := tx.Issues().Create(ctx, issue); err != nil {
+		if err := s.store.Issues().Create(ctx, issue); err != nil {
 			return fmt.Errorf("create issue: %w", err)
 		}
 		return nil
@@ -100,7 +109,10 @@ func (s *Issues) CreateIssue(ctx context.Context, req *pmv1.CreateIssueRequest) 
 }
 
 func (s *Issues) GetIssue(ctx context.Context, req *pmv1.GetIssueRequest) (*pmv1.GetIssueResponse, error) {
-	issue, err := getIssue(ctx, s.store, "name", req.GetName())
+	if _, err := s.authorize(ctx, "name", req.GetName(), viewer); err != nil {
+		return nil, err
+	}
+	issue, err := getIssue(ctx, s.store, req.GetName())
 	if err != nil {
 		return nil, err
 	}
@@ -109,41 +121,31 @@ func (s *Issues) GetIssue(ctx context.Context, req *pmv1.GetIssueRequest) (*pmv1
 
 func (s *Issues) ListIssues(ctx context.Context, req *pmv1.ListIssuesRequest) (*pmv1.ListIssuesResponse, error) {
 	parent := req.GetParent()
-	if err := validateProjectName("parent", parent); err != nil {
-		return nil, err
-	}
-	for _, status := range req.GetStatuses() {
-		if status == pmv1.Issue_STATUS_UNSPECIFIED {
-			return nil, errs.New(errs.InvalidArgument, "statuses must not contain STATUS_UNSPECIFIED")
-		}
-		if err := validateStatus("statuses", status); err != nil {
-			return nil, err
-		}
-	}
-	size, err := pagination.PageSize(req.GetPageSize())
+	workspace, err := parseProjectName("parent", parent)
 	if err != nil {
 		return nil, err
 	}
-	after, err := pagination.DecodeToken(req.GetPageToken())
+	caller, err := s.access.Authorize(ctx, workspace, viewer)
 	if err != nil {
+		return nil, err
+	}
+	list, err := s.pager.Parse(storage.IssueSchema, parent, req)
+	if err != nil {
+		return nil, err
+	}
+	if err := replaceMe(list, "creator", caller); err != nil {
 		return nil, err
 	}
 
 	// An unknown project is an error, not an empty list.
-	if _, err := getProject(ctx, s.store, "parent", parent); err != nil {
+	if _, err := getProject(ctx, s.store, parent); err != nil {
 		return nil, err
 	}
-	issues, err := s.store.Issues().List(ctx, storage.IssueQuery{
-		Project:  parent,
-		Statuses: req.GetStatuses(),
-		Label:    req.GetLabel(),
-		After:    after,
-		Limit:    size + 1,
-	})
+	issues, err := s.store.Issues().List(ctx, parent, list.Query)
 	if err != nil {
 		return nil, fmt.Errorf("list issues: %w", err)
 	}
-	issues, next := pagination.Page(issues, size, (*pmv1.Issue).GetRank)
+	issues, next := pagination.Page(list, issues)
 	return &pmv1.ListIssuesResponse{Issues: issues, NextPageToken: next}, nil
 }
 
@@ -152,14 +154,17 @@ func (s *Issues) UpdateIssue(ctx context.Context, req *pmv1.UpdateIssueRequest) 
 	if in == nil {
 		return nil, errs.New(errs.InvalidArgument, "issue is required")
 	}
+	if _, err := s.authorize(ctx, "issue.name", in.GetName(), editor); err != nil {
+		return nil, err
+	}
 	paths, err := fieldmask.Resolve(in, req.GetUpdateMask().GetPaths(), updatableIssueFields)
 	if err != nil {
 		return nil, err
 	}
 
 	var updated *pmv1.Issue
-	err = s.store.Atomic(ctx, func(tx storage.Store) error {
-		issue, err := getIssue(ctx, tx, "issue.name", in.GetName())
+	err = s.store.Atomic(ctx, func(ctx context.Context) error {
+		issue, err := getIssue(ctx, s.store, in.GetName())
 		if err != nil {
 			return err
 		}
@@ -175,7 +180,7 @@ func (s *Issues) UpdateIssue(ctx context.Context, req *pmv1.UpdateIssueRequest) 
 		if err := validateIssue(issue); err != nil {
 			return err
 		}
-		if err := s.save(ctx, tx, issue); err != nil {
+		if err := s.save(ctx, issue); err != nil {
 			return err
 		}
 		updated = issue
@@ -188,7 +193,7 @@ func (s *Issues) UpdateIssue(ctx context.Context, req *pmv1.UpdateIssueRequest) 
 }
 
 func (s *Issues) MoveIssue(ctx context.Context, req *pmv1.MoveIssueRequest) (*pmv1.MoveIssueResponse, error) {
-	project, err := parseIssueName("name", req.GetName())
+	project, err := s.authorize(ctx, "name", req.GetName(), editor)
 	if err != nil {
 		return nil, err
 	}
@@ -201,7 +206,7 @@ func (s *Issues) MoveIssue(ctx context.Context, req *pmv1.MoveIssueRequest) (*pm
 	default:
 		return nil, errs.New(errs.InvalidArgument, "one of before or after is required")
 	}
-	anchorProject, err := parseIssueName(field, anchorName)
+	_, anchorProject, err := parseIssueName(field, anchorName)
 	if err != nil {
 		return nil, err
 	}
@@ -214,24 +219,27 @@ func (s *Issues) MoveIssue(ctx context.Context, req *pmv1.MoveIssueRequest) (*pm
 	before := field == "before"
 
 	var moved *pmv1.Issue
-	err = s.store.Atomic(ctx, func(tx storage.Store) error {
-		issue, err := getIssue(ctx, tx, "name", req.GetName())
+	err = s.store.Atomic(ctx, func(ctx context.Context) error {
+		issue, err := getIssue(ctx, s.store, req.GetName())
 		if err != nil {
 			return err
 		}
 		if err := checkEtag(req.GetEtag(), issue); err != nil {
 			return err
 		}
-		anchor, err := getIssue(ctx, tx, field, anchorName)
+		anchor, err := getIssue(ctx, s.store, anchorName)
 		if err != nil {
 			return err
 		}
 
 		// Find the anchor's neighbor on the side the issue is moving to,
 		// skipping the issue itself if it is already there.
-		near, err := tx.Issues().List(ctx, storage.IssueQuery{
-			Project: project, After: anchor.GetRank(), Reverse: before, Limit: 2,
-		})
+		q := listing.Query{Order: issuesByRank, Limit: 2}
+		if before {
+			q.Order = issuesByRankDesc
+		}
+		q.After = q.SortKey(anchor)
+		near, err := s.store.Issues().List(ctx, project, q)
 		if err != nil {
 			return fmt.Errorf("list issues: %w", err)
 		}
@@ -250,7 +258,7 @@ func (s *Issues) MoveIssue(ctx context.Context, req *pmv1.MoveIssueRequest) (*pm
 		if err != nil {
 			return err
 		}
-		if err := s.save(ctx, tx, issue); err != nil {
+		if err := s.save(ctx, issue); err != nil {
 			return err
 		}
 		moved = issue
@@ -263,15 +271,18 @@ func (s *Issues) MoveIssue(ctx context.Context, req *pmv1.MoveIssueRequest) (*pm
 }
 
 func (s *Issues) DeleteIssue(ctx context.Context, req *pmv1.DeleteIssueRequest) (*pmv1.DeleteIssueResponse, error) {
-	err := s.store.Atomic(ctx, func(tx storage.Store) error {
-		issue, err := getIssue(ctx, tx, "name", req.GetName())
+	if _, err := s.authorize(ctx, "name", req.GetName(), editor); err != nil {
+		return nil, err
+	}
+	err := s.store.Atomic(ctx, func(ctx context.Context) error {
+		issue, err := getIssue(ctx, s.store, req.GetName())
 		if err != nil {
 			return err
 		}
 		if err := checkEtag(req.GetEtag(), issue); err != nil {
 			return err
 		}
-		if err := tx.Issues().Delete(ctx, issue.GetName()); err != nil {
+		if err := s.store.Issues().Delete(ctx, issue.GetName()); err != nil {
 			return fmt.Errorf("delete issue: %w", err)
 		}
 		return nil
@@ -282,22 +293,32 @@ func (s *Issues) DeleteIssue(ctx context.Context, req *pmv1.DeleteIssueRequest) 
 	return &pmv1.DeleteIssueResponse{}, nil
 }
 
+// authorize checks the issue name in the request field named field,
+// requires the caller to hold the role need in its workspace, and returns
+// the name of the issue's project.
+func (s *Issues) authorize(ctx context.Context, field, name string, need accountsv1.Member_Role) (project string, err error) {
+	workspace, project, err := parseIssueName(field, name)
+	if err != nil {
+		return "", err
+	}
+	if _, err := s.access.Authorize(ctx, workspace, need); err != nil {
+		return "", err
+	}
+	return project, nil
+}
+
 // save stores a changed issue with a new update_time and etag.
-func (s *Issues) save(ctx context.Context, tx storage.Store, issue *pmv1.Issue) error {
+func (s *Issues) save(ctx context.Context, issue *pmv1.Issue) error {
 	issue.UpdateTime = timestamppb.New(s.now())
 	issue.Etag = newEtag()
-	if err := tx.Issues().Update(ctx, issue); err != nil {
+	if err := s.store.Issues().Update(ctx, issue); err != nil {
 		return fmt.Errorf("update issue: %w", err)
 	}
 	return nil
 }
 
-// getIssue loads an issue by the resource name in the request field named
-// field, validating the name first.
-func getIssue(ctx context.Context, store storage.Store, field, name string) (*pmv1.Issue, error) {
-	if _, err := parseIssueName(field, name); err != nil {
-		return nil, err
-	}
+// getIssue loads an issue by a resource name that has been checked.
+func getIssue(ctx context.Context, store storage.Store, name string) (*pmv1.Issue, error) {
 	issue, err := store.Issues().Get(ctx, name)
 	if errors.Is(err, storage.ErrNotFound) {
 		return nil, errs.Wrap(errs.NotFound, err, "issue %q not found", name)
@@ -306,23 +327,6 @@ func getIssue(ctx context.Context, store storage.Store, field, name string) (*pm
 		return nil, fmt.Errorf("get issue: %w", err)
 	}
 	return issue, nil
-}
-
-// parseIssueName checks an issue name in the request field named field and
-// returns the name of its project.
-func parseIssueName(field, name string) (project string, err error) {
-	project, number, ok := strings.Cut(name, "/issues/")
-	if !ok || validateProjectName(field, project) != nil || !validIssueNumber(number) {
-		return "", errs.New(errs.InvalidArgument, `%s must look like "projects/{project}/issues/{number}", got %q`, field, name)
-	}
-	return project, nil
-}
-
-// validIssueNumber reports whether s is a positive decimal number in
-// canonical form (no sign, no leading zeros).
-func validIssueNumber(s string) bool {
-	n, err := strconv.ParseInt(s, 10, 64)
-	return err == nil && n > 0 && strconv.FormatInt(n, 10) == s
 }
 
 func validateIssue(i *pmv1.Issue) error {

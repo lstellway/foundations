@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	pmv1 "github.com/lstellway/foundations/gen/pm/v1"
+	"github.com/lstellway/foundations/platform/listing"
 )
 
 var (
@@ -21,19 +22,24 @@ var (
 	ErrAlreadyExists = errors.New("storage: already exists")
 )
 
-// Store is the entry point to the storage layer.
+// Store is the entry point to the storage layer. It shares its database
+// with the accounts store, so units of work span both.
 type Store interface {
 	Projects() Projects
 	Issues() Issues
 
-	// Atomic runs fn with a Store whose changes are all kept if fn returns
-	// nil and all discarded otherwise. Reads inside fn see a consistent
-	// view, so read-check-write sequences are safe. Calling Atomic on the
-	// Store passed to fn joins the same unit of work.
-	Atomic(ctx context.Context, fn func(Store) error) error
+	// Atomic runs fn as one unit of work: its changes are all kept if fn
+	// returns nil and all discarded otherwise, and reads inside it see a
+	// consistent view, so read-check-write sequences are safe. Store
+	// methods take part when called with the context passed to fn, as do
+	// the methods of every other store on the same database. Calling
+	// Atomic with that context joins the same unit of work.
+	Atomic(ctx context.Context, fn func(ctx context.Context) error) error
 }
 
-// Projects stores projects. Methods never retain or modify the messages
+// Projects stores projects. A project's name has the form
+// "{workspace}/projects/{project}", where {workspace} is the name of the
+// workspace that holds it. Methods never retain or modify the messages
 // passed to them, and return messages the caller may modify freely.
 type Projects interface {
 	// Create stores a new project. It returns ErrAlreadyExists if a project
@@ -41,9 +47,9 @@ type Projects interface {
 	Create(ctx context.Context, p *pmv1.Project) error
 	// Get returns the project with the given name, or ErrNotFound.
 	Get(ctx context.Context, name string) (*pmv1.Project, error)
-	// List returns up to limit projects whose names sort after the given
-	// name, in name order. An empty after starts at the beginning.
-	List(ctx context.Context, after string, limit int) ([]*pmv1.Project, error)
+	// List returns the projects in workspace that q selects. q is parsed
+	// against ProjectSchema.
+	List(ctx context.Context, workspace string, q listing.Query) ([]*pmv1.Project, error)
 	// Update replaces a stored project, matched by name, keeping its
 	// create_time. It returns ErrNotFound if no such project exists.
 	Update(ctx context.Context, p *pmv1.Project) error
@@ -67,8 +73,9 @@ type Issues interface {
 	Create(ctx context.Context, issue *pmv1.Issue) error
 	// Get returns the issue with the given name, or ErrNotFound.
 	Get(ctx context.Context, name string) (*pmv1.Issue, error)
-	// List returns the issues that match q, in rank order.
-	List(ctx context.Context, q IssueQuery) ([]*pmv1.Issue, error)
+	// List returns the issues in project that q selects. q is parsed
+	// against IssueSchema.
+	List(ctx context.Context, project string, q listing.Query) ([]*pmv1.Issue, error)
 	// Update replaces a stored issue, matched by name, keeping its
 	// create_time. It returns ErrNotFound if no such issue exists, and
 	// ErrAlreadyExists if another issue in the project has the same rank.
@@ -77,21 +84,29 @@ type Issues interface {
 	Delete(ctx context.Context, name string) error
 }
 
-// IssueQuery selects issues for Issues.List.
-type IssueQuery struct {
-	// Project is the name of the project whose issues to list. Required.
-	Project string
-	// Statuses, when not empty, keeps only issues in one of these statuses.
-	Statuses []pmv1.Issue_Status
-	// Label, when not empty, keeps only issues with this label.
-	Label string
-	// After, when not empty, keeps only issues ranked after it, or before
-	// it when Reverse is set.
-	After string
-	// Reverse lists the highest rank first.
-	Reverse bool
-	// Limit is the maximum number of issues to return.
-	Limit int
+// What List can filter and sort on. The service may allow less; every
+// store must support all of it.
+var (
+	ProjectSchema = listing.NewSchema(&pmv1.Project{}, listing.Options{
+		Filter: []string{"display_name", "creator", "create_time", "update_time"},
+		Sort:   []string{"display_name", "create_time", "update_time"},
+	})
+	IssueSchema = listing.NewSchema(&pmv1.Issue{}, listing.Options{
+		Filter:       []string{"title", "status", "priority", "due_date", "labels", "creator", "create_time", "update_time"},
+		Sort:         []string{"rank", "title", "status", "priority", "due_date", "create_time", "update_time"},
+		DefaultOrder: "rank",
+		Dates:        []string{"due_date"},
+	})
+)
+
+// ProjectWorkspace returns the name of the workspace in a project name, or
+// "" if name is not a project name.
+func ProjectWorkspace(name string) string {
+	workspace, _, ok := strings.Cut(name, "/projects/")
+	if !ok {
+		return ""
+	}
+	return workspace
 }
 
 // IssueProject returns the name of the project in an issue name, or "" if

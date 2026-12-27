@@ -32,6 +32,7 @@ func AddMethod[Req, Resp proto.Message](s *mcp.Server, tool mcp.Tool, method Met
 	tool.OutputSchema = MessageSchema(resp.ProtoReflect().Descriptor())
 
 	s.AddTool(&tool, func(ctx context.Context, call *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		ctx = callerContext(ctx, call)
 		in := req.ProtoReflect().New().Interface().(Req)
 		if args := call.Params.Arguments; len(args) > 0 {
 			if err := protojson.Unmarshal(args, in); err != nil {

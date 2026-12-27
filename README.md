@@ -28,23 +28,36 @@ The rules that keep them separate:
 4. **Storage knows nothing about API rules.** It converts proto messages to its
    own rows at its boundary. Work that must succeed or fail together goes through
    `Store.Atomic`.
-5. **Apps never import each other.** Code under `apps/<app>/internal/` is private
+5. **The service decides who may do what.** Adapters pass the request's
+   credentials on, and the service checks them, so every protocol enforces the
+   same access rules.
+6. **Apps never import each other.** Code under `apps/<app>/internal/` is private
    to that app (Go's compiler enforces this). Apps share code only through `platform/`.
 
 ## Layout
 
 ```
-proto/pm/v1/                 API definition (buf)
+proto/pm/v1/                 pm's API definition (buf)
+proto/accounts/v1/           the accounts API every app serves
 gen/                         generated Go code, committed; run `make generate`
 platform/                    shared by all apps
+  accounts/                  users, workspaces, API keys and access, as an API layer
+    storage/                 its storage: interface, storagetest, memory, sqlite
+    mcptools/                its MCP tools
+  auth/                      who is calling, carried from protocol to service
   errs/                      error model
+  listing/                   List filters and order_by: parsing, matching, sorting
+    listingtest/             checks a store's List against the reference rules
   pagination/                page size and page token conventions
   fieldmask/                 update mask conventions
   rank/                      sort keys for lists people order by hand
+  resname/                   resource name parsing
+  sqlitedb/  memdb/          the database an app's storage modules share
   connectx/                  Connect adapter (gRPC, gRPC-Web, HTTP/JSON)
   mcpx/                      MCP adapter: API methods as MCP tools
+tools/                       developer tools with large dependency trees (api-linter)
 apps/pm/
-  cmd/pm-server/             wires the layers together and serves them
+  cmd/pm-server/             wires the layers together, serves them, and sets up users
   internal/service/          API layer
   internal/storage/          storage interface
     storagetest/             conformance suite every implementation must pass
@@ -57,27 +70,62 @@ apps/pm/
 Requires Go and [buf](https://buf.build/docs/installation).
 
 ```sh
-make            # generate, lint, test
+make            # generate, lint (buf, Google's api-linter, go vet, gofmt), test
+go run ./apps/pm/cmd/pm-server   # in memory; logs an API key for a throwaway admin
+```
+
+To keep data, use a database file and create the first admin and a key for
+them:
+
+```sh
+go run ./apps/pm/cmd/pm-server create-user -db pm.db -email you@example.com -name "You" -admin
+KEY=$(go run ./apps/pm/cmd/pm-server create-key -db pm.db -email you@example.com -name "Laptop")
 go run ./apps/pm/cmd/pm-server -db pm.db
 ```
 
-Try it:
+`create-user` prints the user's personal workspace. Try it:
 
 ```sh
 # HTTP/JSON
+curl -X POST localhost:8080/accounts.v1.WorkspaceService/ListWorkspaces \
+  -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' -d '{}'
 curl -X POST localhost:8080/pm.v1.ProjectService/CreateProject \
-  -H 'Content-Type: application/json' -d '{"project":{"displayName":"Roadmap"}}'
+  -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
+  -d '{"parent":"workspaces/<id>","project":{"displayName":"Roadmap"}}'
 curl -X POST localhost:8080/pm.v1.IssueService/CreateIssue \
-  -H 'Content-Type: application/json' \
-  -d '{"parent":"projects/<id>","issue":{"title":"Draft plan","status":"STATUS_TODO"}}'
+  -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
+  -d '{"parent":"workspaces/<id>/projects/<id>","issue":{"title":"Draft plan","status":"STATUS_TODO"}}'
+curl -X POST localhost:8080/pm.v1.IssueService/ListIssues \
+  -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
+  -d '{"parent":"workspaces/<id>/projects/<id>","filter":"status = STATUS_TODO AND creator = \"users/me\"","orderBy":"priority desc"}'
 
 # gRPC
 buf curl --protocol grpc --http2-prior-knowledge --schema proto \
-  http://localhost:8080/pm.v1.ProjectService/ListProjects -d '{}'
+  -H "Authorization: Bearer $KEY" \
+  http://localhost:8080/pm.v1.ProjectService/ListProjects -d '{"parent":"workspaces/<id>"}'
 
 # MCP (e.g. Claude Code)
-claude mcp add --transport http pm http://localhost:8080/mcp
+claude mcp add --transport http pm http://localhost:8080/mcp --header "Authorization: Bearer $KEY"
 ```
+
+A database from before workspaces keeps its projects out of reach until you
+move them into a workspace: `pm-server adopt-projects -db pm.db -workspace workspaces/<id>`.
+
+## Users and access
+
+- Every request needs an API key, sent as `Authorization: Bearer <key>`. A key
+  acts as the user who created it, can be limited to reading, and can expire.
+  The server keeps only a fingerprint of it.
+- An app's data lives in workspaces. Each member of a workspace is a viewer
+  (reads), an editor (also changes data) or an owner (also manages the
+  workspace and its members). Every user gets a personal workspace.
+- Admins manage users: they create, list, change, disable and enable them.
+  They get no access to workspaces they aren't members of. Other users see
+  only someone else's name and display name, never their email.
+- The accounts API (`UserService`, `WorkspaceService`, `ApiKeyService`) is
+  shared code in `platform/accounts`. Each app serves it and keeps its
+  accounts in the same database as its own data, so a self-hosted app stands
+  alone.
 
 ## Adding an API method
 
@@ -93,12 +141,30 @@ gRPC and HTTP/JSON pick it up with no further changes.
 
 These follow [Google's API design guides](https://google.aip.dev):
 
-- Resources have names like `projects/{project}`, assigned by the server.
-  Child resources extend their parent's name: `projects/{project}/issues/{issue}`.
+- Resources have names like `workspaces/{workspace}`, assigned by the server.
+  Child resources extend their parent's name:
+  `workspaces/{workspace}/projects/{project}/issues/{issue}`.
+- `users/me` stands for the caller wherever a user name is expected.
 - Standard methods: `Get`, `List`, `Create`, `Update`, `Delete`. Anything else
-  is a custom method named for what it does, such as `MoveIssue`.
-- `List` pages with `page_size` and an opaque `page_token`.
+  is a custom method named for what it does, such as `MoveIssue`, or a state
+  change such as `DisableUser`. Fields the server sets, such as a user's
+  `state`, are marked `OUTPUT_ONLY` and change only through those methods.
+- `List` is the one way to find resources. It takes:
+  - `filter`, in the [AIP-160](https://google.aip.dev/160) syntax:
+    `status = STATUS_TODO AND (priority >= PRIORITY_HIGH OR labels:"bug")`.
+    Comparisons are `= != < <= > >=`, combined with `AND`, `OR` (which binds
+    tighter than `AND`), `NOT` and parentheses. `:` tests whether a list
+    field holds a value. Text goes in quotes, enums by value name, times as
+    RFC 3339 and dates as `"2026-01-31"`. An unset date is `""` and never
+    matches `<` or `>`. Wildcards, functions and nested fields are not
+    supported. Each method documents which fields it filters on.
+  - `order_by`, such as `"priority desc, title"`. Ties are broken by name.
+  - `page_size` and `page_token`. A token is opaque and works only with the
+    same parent, `filter` and `order_by` it came from.
+  Field names can be written as in proto (`due_date`) or JSON (`dueDate`).
 - `Update` takes an `update_mask` naming the fields to change.
+- Without permission, a request fails with `permission_denied`, whether or not
+  the resource exists. `not_found` means you have access and it doesn't exist.
 - Every resource has an `etag`. Send it back on update or delete to fail with
   `aborted` instead of overwriting someone else's change.
 - Deleting a resource that still has children fails with `failed_precondition`

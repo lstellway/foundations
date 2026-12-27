@@ -10,11 +10,12 @@ import (
 	"github.com/lstellway/foundations/apps/pm/internal/storage/memory"
 	pmv1 "github.com/lstellway/foundations/gen/pm/v1"
 	"github.com/lstellway/foundations/platform/errs"
+	"github.com/lstellway/foundations/platform/memdb"
 )
 
 func newService(t *testing.T) *Projects {
 	t.Helper()
-	s := NewProjects(memory.New())
+	s := NewProjects(memory.New(new(memdb.DB)), allowAll{}, newPager(t))
 	clock := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	s.now = func() time.Time {
 		clock = clock.Add(time.Second)
@@ -26,6 +27,7 @@ func newService(t *testing.T) *Projects {
 func create(t *testing.T, s *Projects, displayName string) *pmv1.Project {
 	t.Helper()
 	resp, err := s.CreateProject(t.Context(), &pmv1.CreateProjectRequest{
+		Parent:  ws,
 		Project: &pmv1.Project{DisplayName: displayName, Description: "desc"},
 	})
 	if err != nil {
@@ -43,8 +45,9 @@ func assertCode(t *testing.T, err error, want errs.Code) {
 
 func TestCreateProject(t *testing.T) {
 	s := newService(t)
-	resp, err := s.CreateProject(t.Context(), &pmv1.CreateProjectRequest{Project: &pmv1.Project{
-		Name:        "projects/client-chosen", // ignored: the server assigns names
+	resp, err := s.CreateProject(t.Context(), &pmv1.CreateProjectRequest{Parent: ws, Project: &pmv1.Project{
+		Name:        ws + "/projects/client-chosen", // ignored: the server assigns names
+		Creator:     "users/forged",                 // ignored too
 		DisplayName: "Roadmap",
 		Description: "Q1 work",
 	}})
@@ -52,8 +55,11 @@ func TestCreateProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := resp.GetProject()
-	if !strings.HasPrefix(p.GetName(), "projects/") || p.GetName() == "projects/client-chosen" {
+	if !strings.HasPrefix(p.GetName(), ws+"/projects/") || p.GetName() == ws+"/projects/client-chosen" {
 		t.Errorf("name = %q, want server-assigned", p.GetName())
+	}
+	if p.GetCreator() != tester {
+		t.Errorf("creator = %q, want %q", p.GetCreator(), tester)
 	}
 	if p.GetDisplayName() != "Roadmap" || p.GetDescription() != "Q1 work" {
 		t.Errorf("fields not kept: %v", p)
@@ -77,7 +83,7 @@ func TestCreateProjectValidation(t *testing.T) {
 		"description too long":  {DisplayName: "ok", Description: strings.Repeat("x", maxDescriptionLen+1)},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := s.CreateProject(t.Context(), &pmv1.CreateProjectRequest{Project: project})
+			_, err := s.CreateProject(t.Context(), &pmv1.CreateProjectRequest{Parent: ws, Project: project})
 			assertCode(t, err, errs.InvalidArgument)
 		})
 	}
@@ -85,11 +91,11 @@ func TestCreateProjectValidation(t *testing.T) {
 
 func TestGetProjectErrors(t *testing.T) {
 	s := newService(t)
-	for _, name := range []string{"", "projects/", "issues/1", "projects/a/b"} {
+	for _, name := range []string{"", "projects/a", ws + "/projects/", ws + "/issues/1", ws + "/projects/a/b", "workspaces//projects/a"} {
 		_, err := s.GetProject(t.Context(), &pmv1.GetProjectRequest{Name: name})
 		assertCode(t, err, errs.InvalidArgument)
 	}
-	_, err := s.GetProject(t.Context(), &pmv1.GetProjectRequest{Name: "projects/missing"})
+	_, err := s.GetProject(t.Context(), &pmv1.GetProjectRequest{Name: ws + "/projects/missing"})
 	assertCode(t, err, errs.NotFound)
 }
 
@@ -104,7 +110,7 @@ func TestListProjectsPaginates(t *testing.T) {
 	token := ""
 	pages := 0
 	for {
-		resp, err := s.ListProjects(t.Context(), &pmv1.ListProjectsRequest{PageSize: 2, PageToken: token})
+		resp, err := s.ListProjects(t.Context(), &pmv1.ListProjectsRequest{Parent: ws, PageSize: 2, PageToken: token})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -120,8 +126,36 @@ func TestListProjectsPaginates(t *testing.T) {
 		t.Errorf("got %d pages %v, want 3 pages %v (oldest first)", pages, got, want)
 	}
 
-	_, err := s.ListProjects(t.Context(), &pmv1.ListProjectsRequest{PageToken: "garbage"})
+	_, err := s.ListProjects(t.Context(), &pmv1.ListProjectsRequest{Parent: ws, PageToken: "garbage"})
 	assertCode(t, err, errs.InvalidArgument)
+
+	// Filters and orders.
+	names := func(req *pmv1.ListProjectsRequest) string {
+		t.Helper()
+		req.Parent = ws
+		resp, err := s.ListProjects(t.Context(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, p := range resp.GetProjects() {
+			out = append(out, p.GetDisplayName())
+		}
+		return strings.Join(out, ",")
+	}
+	for _, tt := range []struct {
+		req  *pmv1.ListProjectsRequest
+		want string
+	}{
+		{&pmv1.ListProjectsRequest{Filter: `display_name = "c" OR display_name = a`}, "a,c"},
+		{&pmv1.ListProjectsRequest{Filter: `creator = "users/me"`}, "a,b,c,d,e"},
+		{&pmv1.ListProjectsRequest{OrderBy: "display_name desc"}, "e,d,c,b,a"},
+		{&pmv1.ListProjectsRequest{Filter: `display_name > "b"`, OrderBy: "create_time desc"}, "e,d,c"},
+	} {
+		if got := names(tt.req); got != tt.want {
+			t.Errorf("%v: got %s, want %s", tt.req, got, tt.want)
+		}
+	}
 }
 
 func TestUpdateProject(t *testing.T) {
@@ -189,7 +223,7 @@ func TestUpdateProjectErrors(t *testing.T) {
 			Project:    &pmv1.Project{Name: p.GetName()},
 			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"display_name"}},
 		}, errs.InvalidArgument},
-		{"not found", &pmv1.UpdateProjectRequest{Project: &pmv1.Project{Name: "projects/missing", DisplayName: "x"}}, errs.NotFound},
+		{"not found", &pmv1.UpdateProjectRequest{Project: &pmv1.Project{Name: ws + "/projects/missing", DisplayName: "x"}}, errs.NotFound},
 		{"stale etag", &pmv1.UpdateProjectRequest{Project: &pmv1.Project{Name: p.GetName(), DisplayName: "x", Etag: "stale"}}, errs.Aborted},
 	}
 	for _, tt := range tests {

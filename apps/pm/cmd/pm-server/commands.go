@@ -1,0 +1,142 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"strconv"
+
+	accountsv1 "github.com/lstellway/foundations/gen/accounts/v1"
+	"github.com/lstellway/foundations/platform/auth"
+)
+
+// The commands below run on the server's machine, against its database,
+// with full rights. They go through the API layer, so its rules still
+// apply.
+
+// createUser creates a user, as an admin would.
+func createUser(ctx context.Context, args []string, stdout io.Writer) error {
+	flags := flag.NewFlagSet("create-user", flag.ContinueOnError)
+	dbPath := flags.String("db", "", "SQLite database file (required)")
+	email := flags.String("email", "", "the user's email address (required)")
+	name := flags.String("name", "", "the user's display name (required)")
+	admin := flags.Bool("admin", false, "make the user an admin")
+	if err := parse(flags, args, "db", "email", "name"); err != nil {
+		return err
+	}
+	a, err := openApp(ctx, *dbPath)
+	if err != nil {
+		return err
+	}
+	defer a.close()
+
+	sys := auth.NewContext(ctx, auth.SystemCaller)
+	created, err := a.accounts.CreateUser(sys, &accountsv1.CreateUserRequest{
+		User: &accountsv1.User{DisplayName: *name, Email: *email, Admin: *admin},
+	})
+	if err != nil {
+		return err
+	}
+	user := created.GetUser()
+	asUser := auth.NewContext(ctx, auth.Caller{User: user.GetName()})
+	workspaces, err := a.accounts.ListWorkspaces(asUser, &accountsv1.ListWorkspacesRequest{})
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "Created user %s (%s).\n", user.GetName(), user.GetEmail())
+	for _, ws := range workspaces.GetWorkspaces() {
+		fmt.Fprintf(stdout, "Their workspace %q is %s.\n", ws.GetDisplayName(), ws.GetName())
+	}
+	fmt.Fprintf(stdout, "Create an API key for them with: pm-server create-key -db %s -email %s -name \"...\"\n", *dbPath, user.GetEmail())
+	return nil
+}
+
+// createKey creates an API key for a user and prints its secret, alone on
+// stdout so scripts can capture it.
+func createKey(ctx context.Context, args []string, stdout io.Writer) error {
+	flags := flag.NewFlagSet("create-key", flag.ContinueOnError)
+	dbPath := flags.String("db", "", "SQLite database file (required)")
+	email := flags.String("email", "", "email address of the user the key acts for (required)")
+	name := flags.String("name", "", "what the key is for, such as \"Laptop agent\" (required)")
+	readOnly := flags.Bool("read-only", false, "only allow the key to read")
+	if err := parse(flags, args, "db", "email", "name"); err != nil {
+		return err
+	}
+	a, err := openApp(ctx, *dbPath)
+	if err != nil {
+		return err
+	}
+	defer a.close()
+
+	sys := auth.NewContext(ctx, auth.SystemCaller)
+	users, err := a.accounts.ListUsers(sys, &accountsv1.ListUsersRequest{Filter: "email = " + strconv.Quote(*email)})
+	if err != nil {
+		return err
+	}
+	if len(users.GetUsers()) == 0 {
+		return fmt.Errorf("no user has the email %q", *email)
+	}
+	key, err := a.accounts.CreateApiKey(sys, &accountsv1.CreateApiKeyRequest{
+		Parent: users.GetUsers()[0].GetName(),
+		ApiKey: &accountsv1.ApiKey{DisplayName: *name, ReadOnly: *readOnly},
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(stdout, key.GetSecret())
+	return nil
+}
+
+// adoptProjects moves projects from before workspaces into a workspace.
+func adoptProjects(ctx context.Context, args []string, stdout io.Writer) error {
+	flags := flag.NewFlagSet("adopt-projects", flag.ContinueOnError)
+	dbPath := flags.String("db", "", "SQLite database file (required)")
+	workspace := flags.String("workspace", "", `workspace to move the projects into, as "workspaces/..." (required)`)
+	if err := parse(flags, args, "db", "workspace"); err != nil {
+		return err
+	}
+	a, err := openApp(ctx, *dbPath)
+	if err != nil {
+		return err
+	}
+	defer a.close()
+
+	sys := auth.NewContext(ctx, auth.SystemCaller)
+	if _, err := a.accounts.GetWorkspace(sys, &accountsv1.GetWorkspaceRequest{Name: *workspace}); err != nil {
+		return err
+	}
+	n, err := a.sqlite.AdoptLegacyProjects(ctx, *workspace)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "Moved %s into %s.\n", projects(n), *workspace)
+	return nil
+}
+
+// projects returns "1 project" or "n projects".
+func projects(n int) string {
+	if n == 1 {
+		return "1 project"
+	}
+	return fmt.Sprintf("%d projects", n)
+}
+
+// parse parses a command's flags and fails if any of the required ones
+// is empty.
+func parse(flags *flag.FlagSet, args []string, required ...string) error {
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() > 0 {
+		return fmt.Errorf("%s: unexpected argument %q", flags.Name(), flags.Arg(0))
+	}
+	var missing []error
+	for _, name := range required {
+		if flags.Lookup(name).Value.String() == "" {
+			missing = append(missing, fmt.Errorf("%s: -%s is required", flags.Name(), name))
+		}
+	}
+	return errors.Join(missing...)
+}

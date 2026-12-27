@@ -4,51 +4,43 @@
 package memory
 
 import (
-	"cmp"
 	"context"
 	"maps"
-	"slices"
-	"sync"
 
 	"google.golang.org/protobuf/proto"
 
 	"github.com/lstellway/foundations/apps/pm/internal/storage"
 	pmv1 "github.com/lstellway/foundations/gen/pm/v1"
+	"github.com/lstellway/foundations/platform/listing"
+	"github.com/lstellway/foundations/platform/memdb"
 )
 
-// Store is an in-memory storage.Store. The zero value is not usable; call New.
+// Store is an in-memory storage.Store.
 type Store struct {
-	mu sync.Mutex
+	db *memdb.DB
 	d  *data
 }
 
-func New() *Store {
-	return &Store{d: &data{
+// New returns an empty store on db, which it shares with the app's other
+// in-memory stores.
+func New(db *memdb.DB) *Store {
+	s := &Store{db: db, d: &data{
 		projects:      map[string]*pmv1.Project{},
 		issueCounters: map[string]int64{},
 		issues:        map[string]*pmv1.Issue{},
 	}}
+	db.Register(func() func() {
+		snapshot := s.d.clone()
+		return func() { *s.d = *snapshot }
+	})
+	return s
 }
 
-func (s *Store) Projects() storage.Projects { return projects{s.view()} }
-func (s *Store) Issues() storage.Issues     { return issues{s.view()} }
+func (s *Store) Projects() storage.Projects { return projects{s} }
+func (s *Store) Issues() storage.Issues     { return issues{s} }
 
-// view gives each call its own hold on the lock.
-func (s *Store) view() view {
-	return view{d: s.d, lock: func() func() { s.mu.Lock(); return s.mu.Unlock }}
-}
-
-// Atomic holds the lock for the whole of fn and restores a snapshot if fn
-// fails.
-func (s *Store) Atomic(ctx context.Context, fn func(storage.Store) error) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	snapshot := s.d.clone()
-	if err := fn(txStore{view{d: s.d, lock: noLock}}); err != nil {
-		*s.d = *snapshot
-		return err
-	}
-	return nil
+func (s *Store) Atomic(ctx context.Context, fn func(ctx context.Context) error) error {
+	return s.db.Atomic(ctx, fn)
 }
 
 // data holds every record. Stored messages are never modified in place:
@@ -67,30 +59,10 @@ func (d *data) clone() *data {
 	}
 }
 
-// view is access to data. lock takes whatever lock the caller needs and
-// returns the function that releases it.
-type view struct {
-	d    *data
-	lock func() (unlock func())
-}
+type projects struct{ *Store }
 
-// noLock is the lock inside Atomic, which already holds Store.mu.
-func noLock() func() { return func() {} }
-
-// txStore is the Store seen inside Atomic.
-type txStore struct{ v view }
-
-func (t txStore) Projects() storage.Projects { return projects{t.v} }
-func (t txStore) Issues() storage.Issues     { return issues{t.v} }
-
-func (t txStore) Atomic(ctx context.Context, fn func(storage.Store) error) error {
-	return fn(t)
-}
-
-type projects struct{ view }
-
-func (p projects) Create(_ context.Context, project *pmv1.Project) error {
-	defer p.lock()()
+func (p projects) Create(ctx context.Context, project *pmv1.Project) error {
+	defer p.db.Lock(ctx)()
 	if _, ok := p.d.projects[project.GetName()]; ok {
 		return storage.ErrAlreadyExists
 	}
@@ -98,8 +70,8 @@ func (p projects) Create(_ context.Context, project *pmv1.Project) error {
 	return nil
 }
 
-func (p projects) Get(_ context.Context, name string) (*pmv1.Project, error) {
-	defer p.lock()()
+func (p projects) Get(ctx context.Context, name string) (*pmv1.Project, error) {
+	defer p.db.Lock(ctx)()
 	project, ok := p.d.projects[name]
 	if !ok {
 		return nil, storage.ErrNotFound
@@ -107,24 +79,19 @@ func (p projects) Get(_ context.Context, name string) (*pmv1.Project, error) {
 	return proto.CloneOf(project), nil
 }
 
-func (p projects) List(_ context.Context, after string, limit int) ([]*pmv1.Project, error) {
-	defer p.lock()()
-	names := slices.Sorted(maps.Keys(p.d.projects))
-	start, _ := slices.BinarySearch(names, after)
-	if start < len(names) && names[start] == after {
-		start++
+func (p projects) List(ctx context.Context, workspace string, q listing.Query) ([]*pmv1.Project, error) {
+	defer p.db.Lock(ctx)()
+	var in []*pmv1.Project
+	for name, project := range p.d.projects {
+		if storage.ProjectWorkspace(name) == workspace {
+			in = append(in, project)
+		}
 	}
-	names = names[start:min(start+limit, len(names))]
-
-	out := make([]*pmv1.Project, len(names))
-	for i, name := range names {
-		out[i] = proto.CloneOf(p.d.projects[name])
-	}
-	return out, nil
+	return clones(listing.Select(q, in)), nil
 }
 
-func (p projects) Update(_ context.Context, project *pmv1.Project) error {
-	defer p.lock()()
+func (p projects) Update(ctx context.Context, project *pmv1.Project) error {
+	defer p.db.Lock(ctx)()
 	existing, ok := p.d.projects[project.GetName()]
 	if !ok {
 		return storage.ErrNotFound
@@ -135,8 +102,8 @@ func (p projects) Update(_ context.Context, project *pmv1.Project) error {
 	return nil
 }
 
-func (p projects) Delete(_ context.Context, name string) error {
-	defer p.lock()()
+func (p projects) Delete(ctx context.Context, name string) error {
+	defer p.db.Lock(ctx)()
 	if _, ok := p.d.projects[name]; !ok {
 		return storage.ErrNotFound
 	}
@@ -148,10 +115,10 @@ func (p projects) Delete(_ context.Context, name string) error {
 	return nil
 }
 
-type issues struct{ view }
+type issues struct{ *Store }
 
-func (i issues) NextNumber(_ context.Context, project string) (int64, error) {
-	defer i.lock()()
+func (i issues) NextNumber(ctx context.Context, project string) (int64, error) {
+	defer i.db.Lock(ctx)()
 	if _, ok := i.d.projects[project]; !ok {
 		return 0, storage.ErrNotFound
 	}
@@ -159,8 +126,8 @@ func (i issues) NextNumber(_ context.Context, project string) (int64, error) {
 	return i.d.issueCounters[project], nil
 }
 
-func (i issues) Create(_ context.Context, issue *pmv1.Issue) error {
-	defer i.lock()()
+func (i issues) Create(ctx context.Context, issue *pmv1.Issue) error {
+	defer i.db.Lock(ctx)()
 	project := storage.IssueProject(issue.GetName())
 	if _, ok := i.d.projects[project]; !ok {
 		return storage.ErrNotFound
@@ -172,8 +139,8 @@ func (i issues) Create(_ context.Context, issue *pmv1.Issue) error {
 	return nil
 }
 
-func (i issues) Get(_ context.Context, name string) (*pmv1.Issue, error) {
-	defer i.lock()()
+func (i issues) Get(ctx context.Context, name string) (*pmv1.Issue, error) {
+	defer i.db.Lock(ctx)()
 	issue, ok := i.d.issues[name]
 	if !ok {
 		return nil, storage.ErrNotFound
@@ -181,36 +148,19 @@ func (i issues) Get(_ context.Context, name string) (*pmv1.Issue, error) {
 	return proto.CloneOf(issue), nil
 }
 
-func (i issues) List(_ context.Context, q storage.IssueQuery) ([]*pmv1.Issue, error) {
-	defer i.lock()()
-	var matched []*pmv1.Issue
+func (i issues) List(ctx context.Context, project string, q listing.Query) ([]*pmv1.Issue, error) {
+	defer i.db.Lock(ctx)()
+	var in []*pmv1.Issue
 	for name, issue := range i.d.issues {
-		rank := issue.GetRank()
-		switch {
-		case storage.IssueProject(name) != q.Project:
-		case q.After != "" && !q.Reverse && rank <= q.After:
-		case q.After != "" && q.Reverse && rank >= q.After:
-		case len(q.Statuses) > 0 && !slices.Contains(q.Statuses, issue.GetStatus()):
-		case q.Label != "" && !slices.Contains(issue.GetLabels(), q.Label):
-		default:
-			matched = append(matched, issue)
+		if storage.IssueProject(name) == project {
+			in = append(in, issue)
 		}
 	}
-	slices.SortFunc(matched, func(a, b *pmv1.Issue) int { return cmp.Compare(a.GetRank(), b.GetRank()) })
-	if q.Reverse {
-		slices.Reverse(matched)
-	}
-	matched = matched[:min(q.Limit, len(matched))]
-
-	out := make([]*pmv1.Issue, len(matched))
-	for n, issue := range matched {
-		out[n] = proto.CloneOf(issue)
-	}
-	return out, nil
+	return clones(listing.Select(q, in)), nil
 }
 
-func (i issues) Update(_ context.Context, issue *pmv1.Issue) error {
-	defer i.lock()()
+func (i issues) Update(ctx context.Context, issue *pmv1.Issue) error {
+	defer i.db.Lock(ctx)()
 	existing, ok := i.d.issues[issue.GetName()]
 	if !ok {
 		return storage.ErrNotFound
@@ -224,8 +174,8 @@ func (i issues) Update(_ context.Context, issue *pmv1.Issue) error {
 	return nil
 }
 
-func (i issues) Delete(_ context.Context, name string) error {
-	defer i.lock()()
+func (i issues) Delete(ctx context.Context, name string) error {
+	defer i.db.Lock(ctx)()
 	if _, ok := i.d.issues[name]; !ok {
 		return storage.ErrNotFound
 	}
@@ -243,4 +193,13 @@ func (i issues) rankTaken(issue *pmv1.Issue) bool {
 		}
 	}
 	return false
+}
+
+// clones returns copies of ms, never nil.
+func clones[T proto.Message](ms []T) []T {
+	out := make([]T, len(ms))
+	for i, m := range ms {
+		out[i] = proto.CloneOf(m)
+	}
+	return out
 }

@@ -7,6 +7,7 @@
 package pmv1
 
 import (
+	_ "google.golang.org/genproto/googleapis/api/annotations"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	fieldmaskpb "google.golang.org/protobuf/types/known/fieldmaskpb"
@@ -24,6 +25,10 @@ const (
 )
 
 // Where the issue is in its workflow.
+// (-- api-linter: core::0216::synonyms=disabled
+//
+//	aip.dev/not-precedent: People set an issue's status as work moves
+//	along. It is not a lifecycle state that only the server changes. --)
 type Issue_Status int32
 
 const (
@@ -94,10 +99,14 @@ type Issue_Priority int32
 const (
 	// No priority.
 	Issue_PRIORITY_UNSPECIFIED Issue_Priority = 0
-	Issue_PRIORITY_LOW         Issue_Priority = 1
-	Issue_PRIORITY_MEDIUM      Issue_Priority = 2
-	Issue_PRIORITY_HIGH        Issue_Priority = 3
-	Issue_PRIORITY_URGENT      Issue_Priority = 4
+	// Can wait.
+	Issue_PRIORITY_LOW Issue_Priority = 1
+	// Should be done soon.
+	Issue_PRIORITY_MEDIUM Issue_Priority = 2
+	// Should be done next.
+	Issue_PRIORITY_HIGH Issue_Priority = 3
+	// Needs attention now.
+	Issue_PRIORITY_URGENT Issue_Priority = 4
 )
 
 // Enum value maps for Issue_Priority.
@@ -148,33 +157,41 @@ func (Issue_Priority) EnumDescriptor() ([]byte, []int) {
 // Issue is a unit of work in a project.
 type Issue struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Resource name, in the form "projects/{project}/issues/{number}".
-	// Assigned by the server: numbers start at 1, count up within each
-	// project and are never reused.
+	// Resource name, in the form
+	// "workspaces/{workspace}/projects/{project}/issues/{issue}", where
+	// {issue} is a number. Assigned by the server: numbers start at 1, count
+	// up within each project and are never reused.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	// Short summary. Required; at most 500 characters.
+	// Short summary. At most 500 characters.
 	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
-	// Longer description. Optional; at most 50,000 characters.
+	// Longer description. At most 50,000 characters.
 	Description string `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
-	// Required, except on create, where it defaults to STATUS_BACKLOG.
+	// Where the issue is in its workflow. Defaults to STATUS_BACKLOG on
+	// create.
 	Status Issue_Status `protobuf:"varint,4,opt,name=status,proto3,enum=pm.v1.Issue_Status" json:"status,omitempty"`
-	// Optional.
+	// How urgent the issue is.
 	Priority Issue_Priority `protobuf:"varint,5,opt,name=priority,proto3,enum=pm.v1.Issue_Priority" json:"priority,omitempty"`
-	// Optional due date, as "YYYY-MM-DD".
+	// Due date, as "YYYY-MM-DD", or empty for none. A string rather than
+	// google.type.Date, so that it reads the same in JSON as everywhere else.
+	// (-- api-linter: core::0142::time-field-type=disabled
+	//
+	//	aip.dev/not-precedent: A calendar date, not a moment in time. --)
 	DueDate string `protobuf:"bytes,6,opt,name=due_date,json=dueDate,proto3" json:"due_date,omitempty"`
-	// Optional tags, at most 20. Each is 1 to 50 characters with no leading
-	// or trailing spaces, and appears once.
+	// Tags, at most 20. Each is 1 to 50 characters with no leading or
+	// trailing spaces, and appears once.
 	Labels []string `protobuf:"bytes,7,rep,name=labels,proto3" json:"labels,omitempty"`
 	// The issue's place in its project's order: issues sort by comparing rank
-	// byte by byte. Set by the server; change it with MoveIssue.
+	// byte by byte. Change it with MoveIssue.
 	Rank string `protobuf:"bytes,8,opt,name=rank,proto3" json:"rank,omitempty"`
-	// When the issue was created. Set by the server.
+	// When the issue was created.
 	CreateTime *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
-	// When the issue was last changed. Set by the server.
+	// When the issue was last changed.
 	UpdateTime *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
 	// Changes on every update. Send it back on update, move or delete to make
 	// the request fail if someone else changed the issue in the meantime.
-	Etag          string `protobuf:"bytes,11,opt,name=etag,proto3" json:"etag,omitempty"`
+	Etag string `protobuf:"bytes,11,opt,name=etag,proto3" json:"etag,omitempty"`
+	// The user who created the issue, as "users/{user}".
+	Creator       string `protobuf:"bytes,12,opt,name=creator,proto3" json:"creator,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -286,9 +303,18 @@ func (x *Issue) GetEtag() string {
 	return ""
 }
 
+func (x *Issue) GetCreator() string {
+	if x != nil {
+		return x.Creator
+	}
+	return ""
+}
+
+// The request for CreateIssue.
 type CreateIssueRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The project to add the issue to, in the form "projects/{project}".
+	// The project to add the issue to, in the form
+	// "workspaces/{workspace}/projects/{project}".
 	Parent string `protobuf:"bytes,1,opt,name=parent,proto3" json:"parent,omitempty"`
 	// The issue to create. Only title, description, status, priority,
 	// due_date and labels are used.
@@ -341,9 +367,11 @@ func (x *CreateIssueRequest) GetIssue() *Issue {
 	return nil
 }
 
+// The response from CreateIssue.
 type CreateIssueResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Issue         *Issue                 `protobuf:"bytes,1,opt,name=issue,proto3" json:"issue,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The created issue.
+	Issue         *Issue `protobuf:"bytes,1,opt,name=issue,proto3" json:"issue,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -385,9 +413,11 @@ func (x *CreateIssueResponse) GetIssue() *Issue {
 	return nil
 }
 
+// The request for GetIssue.
 type GetIssueRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Resource name, in the form "projects/{project}/issues/{number}".
+	// Resource name, in the form
+	// "workspaces/{workspace}/projects/{project}/issues/{issue}".
 	Name          string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -430,9 +460,11 @@ func (x *GetIssueRequest) GetName() string {
 	return ""
 }
 
+// The response from GetIssue.
 type GetIssueResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Issue         *Issue                 `protobuf:"bytes,1,opt,name=issue,proto3" json:"issue,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The issue.
+	Issue         *Issue `protobuf:"bytes,1,opt,name=issue,proto3" json:"issue,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -474,19 +506,30 @@ func (x *GetIssueResponse) GetIssue() *Issue {
 	return nil
 }
 
+// The request for ListIssues.
 type ListIssuesRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The project whose issues to list, in the form "projects/{project}".
+	// The project whose issues to list, in the form
+	// "workspaces/{workspace}/projects/{project}".
 	Parent string `protobuf:"bytes,1,opt,name=parent,proto3" json:"parent,omitempty"`
 	// Maximum number of issues to return. 0 means the default (50); values
 	// above 1,000 are treated as 1,000.
 	PageSize int32 `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
 	// next_page_token from a previous response, to fetch the following page.
 	PageToken string `protobuf:"bytes,3,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
-	// Only return issues in one of these statuses. Empty means any status.
-	Statuses []Issue_Status `protobuf:"varint,4,rep,packed,name=statuses,proto3,enum=pm.v1.Issue_Status" json:"statuses,omitempty"`
-	// Only return issues with this label. Empty means any labels.
-	Label         string `protobuf:"bytes,5,opt,name=label,proto3" json:"label,omitempty"`
+	// Only return issues that match, in AIP-160 syntax, such as
+	// `(status = STATUS_TODO OR status = STATUS_IN_PROGRESS) AND labels:"bug"`
+	// or `due_date < "2026-02-01"`. Fields: title, status, priority, due_date
+	// (no date is neither before nor after any date; due_date = "" finds
+	// issues without one), labels (test with labels:"x"), creator
+	// ("users/me" names the caller), create_time and update_time.
+	Filter string `protobuf:"bytes,4,opt,name=filter,proto3" json:"filter,omitempty"`
+	// Sort order: a comma-separated list of fields, each optionally followed
+	// by " desc", such as "priority desc, due_date". Fields: name, rank,
+	// title, status, priority, due_date (issues without one come first),
+	// create_time and update_time. Enums sort by number. Default: "rank",
+	// the project's manual order.
+	OrderBy       string `protobuf:"bytes,5,opt,name=order_by,json=orderBy,proto3" json:"order_by,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -542,23 +585,25 @@ func (x *ListIssuesRequest) GetPageToken() string {
 	return ""
 }
 
-func (x *ListIssuesRequest) GetStatuses() []Issue_Status {
+func (x *ListIssuesRequest) GetFilter() string {
 	if x != nil {
-		return x.Statuses
-	}
-	return nil
-}
-
-func (x *ListIssuesRequest) GetLabel() string {
-	if x != nil {
-		return x.Label
+		return x.Filter
 	}
 	return ""
 }
 
+func (x *ListIssuesRequest) GetOrderBy() string {
+	if x != nil {
+		return x.OrderBy
+	}
+	return ""
+}
+
+// The response from ListIssues.
 type ListIssuesResponse struct {
-	state  protoimpl.MessageState `protogen:"open.v1"`
-	Issues []*Issue               `protobuf:"bytes,1,rep,name=issues,proto3" json:"issues,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The issues, in the requested order.
+	Issues []*Issue `protobuf:"bytes,1,rep,name=issues,proto3" json:"issues,omitempty"`
 	// Pass as page_token to fetch the next page. Empty on the last page.
 	NextPageToken string `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -609,6 +654,7 @@ func (x *ListIssuesResponse) GetNextPageToken() string {
 	return ""
 }
 
+// The request for UpdateIssue.
 type UpdateIssueRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The issue to update, identified by name. Set etag to guard against
@@ -666,9 +712,11 @@ func (x *UpdateIssueRequest) GetUpdateMask() *fieldmaskpb.FieldMask {
 	return nil
 }
 
+// The response from UpdateIssue.
 type UpdateIssueResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Issue         *Issue                 `protobuf:"bytes,1,opt,name=issue,proto3" json:"issue,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The updated issue.
+	Issue         *Issue `protobuf:"bytes,1,opt,name=issue,proto3" json:"issue,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -710,9 +758,11 @@ func (x *UpdateIssueResponse) GetIssue() *Issue {
 	return nil
 }
 
+// The request for MoveIssue.
 type MoveIssueRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The issue to move, in the form "projects/{project}/issues/{number}".
+	// The issue to move, in the form
+	// "workspaces/{workspace}/projects/{project}/issues/{issue}".
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// When set, the move fails if the issue's etag no longer matches.
 	Etag string `protobuf:"bytes,2,opt,name=etag,proto3" json:"etag,omitempty"`
@@ -802,11 +852,17 @@ type isMoveIssueRequest_Position interface {
 
 type MoveIssueRequest_Before struct {
 	// Name of the issue to place this issue directly before.
+	// (-- api-linter: core::0140::prepositions=disabled
+	//
+	//	aip.dev/not-precedent: The position is the field's whole meaning. --)
 	Before string `protobuf:"bytes,3,opt,name=before,proto3,oneof"`
 }
 
 type MoveIssueRequest_After struct {
 	// Name of the issue to place this issue directly after.
+	// (-- api-linter: core::0140::prepositions=disabled
+	//
+	//	aip.dev/not-precedent: The position is the field's whole meaning. --)
 	After string `protobuf:"bytes,4,opt,name=after,proto3,oneof"`
 }
 
@@ -814,9 +870,11 @@ func (*MoveIssueRequest_Before) isMoveIssueRequest_Position() {}
 
 func (*MoveIssueRequest_After) isMoveIssueRequest_Position() {}
 
+// The response from MoveIssue.
 type MoveIssueResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Issue         *Issue                 `protobuf:"bytes,1,opt,name=issue,proto3" json:"issue,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The moved issue.
+	Issue         *Issue `protobuf:"bytes,1,opt,name=issue,proto3" json:"issue,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -858,9 +916,11 @@ func (x *MoveIssueResponse) GetIssue() *Issue {
 	return nil
 }
 
+// The request for DeleteIssue.
 type DeleteIssueRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Resource name, in the form "projects/{project}/issues/{number}".
+	// Resource name, in the form
+	// "workspaces/{workspace}/projects/{project}/issues/{issue}".
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// When set, the delete fails if the issue's etag no longer matches.
 	Etag          string `protobuf:"bytes,2,opt,name=etag,proto3" json:"etag,omitempty"`
@@ -912,6 +972,7 @@ func (x *DeleteIssueRequest) GetEtag() string {
 	return ""
 }
 
+// The response from DeleteIssue. It is empty, leaving room to add fields later.
 type DeleteIssueResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -952,22 +1013,24 @@ var File_pm_v1_issue_proto protoreflect.FileDescriptor
 
 const file_pm_v1_issue_proto_rawDesc = "" +
 	"\n" +
-	"\x11pm/v1/issue.proto\x12\x05pm.v1\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x83\x05\n" +
-	"\x05Issue\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
-	"\x05title\x18\x02 \x01(\tR\x05title\x12 \n" +
-	"\vdescription\x18\x03 \x01(\tR\vdescription\x12+\n" +
-	"\x06status\x18\x04 \x01(\x0e2\x13.pm.v1.Issue.StatusR\x06status\x121\n" +
-	"\bpriority\x18\x05 \x01(\x0e2\x15.pm.v1.Issue.PriorityR\bpriority\x12\x19\n" +
-	"\bdue_date\x18\x06 \x01(\tR\adueDate\x12\x16\n" +
-	"\x06labels\x18\a \x03(\tR\x06labels\x12\x12\n" +
-	"\x04rank\x18\b \x01(\tR\x04rank\x12;\n" +
-	"\vcreate_time\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"createTime\x12;\n" +
+	"\x11pm/v1/issue.proto\x12\x05pm.v1\x1a\x1fgoogle/api/field_behavior.proto\x1a\x19google/api/resource.proto\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xf9\x06\n" +
+	"\x05Issue\x12\x18\n" +
+	"\x04name\x18\x01 \x01(\tB\x04\xe2A\x01\bR\x04name\x12\x1a\n" +
+	"\x05title\x18\x02 \x01(\tB\x04\xe2A\x01\x02R\x05title\x12&\n" +
+	"\vdescription\x18\x03 \x01(\tB\x04\xe2A\x01\x01R\vdescription\x121\n" +
+	"\x06status\x18\x04 \x01(\x0e2\x13.pm.v1.Issue.StatusB\x04\xe2A\x01\x01R\x06status\x127\n" +
+	"\bpriority\x18\x05 \x01(\x0e2\x15.pm.v1.Issue.PriorityB\x04\xe2A\x01\x01R\bpriority\x12\x1f\n" +
+	"\bdue_date\x18\x06 \x01(\tB\x04\xe2A\x01\x01R\adueDate\x12\x1c\n" +
+	"\x06labels\x18\a \x03(\tB\x04\xe2A\x01\x01R\x06labels\x12\x18\n" +
+	"\x04rank\x18\b \x01(\tB\x04\xe2A\x01\x03R\x04rank\x12A\n" +
+	"\vcreate_time\x18\t \x01(\v2\x1a.google.protobuf.TimestampB\x04\xe2A\x01\x03R\n" +
+	"createTime\x12A\n" +
 	"\vupdate_time\x18\n" +
-	" \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"updateTime\x12\x12\n" +
-	"\x04etag\x18\v \x01(\tR\x04etag\"\x83\x01\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampB\x04\xe2A\x01\x03R\n" +
+	"updateTime\x12\x18\n" +
+	"\x04etag\x18\v \x01(\tB\x04\xe2A\x01\x01R\x04etag\x12E\n" +
+	"\acreator\x18\f \x01(\tB+\xe2A\x01\x03\xfaA$\n" +
+	"\"accounts.foundations.internal/UserR\acreator\"\x83\x01\n" +
 	"\x06Status\x12\x16\n" +
 	"\x12STATUS_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eSTATUS_BACKLOG\x10\x01\x12\x0f\n" +
@@ -980,44 +1043,50 @@ const file_pm_v1_issue_proto_rawDesc = "" +
 	"\fPRIORITY_LOW\x10\x01\x12\x13\n" +
 	"\x0fPRIORITY_MEDIUM\x10\x02\x12\x11\n" +
 	"\rPRIORITY_HIGH\x10\x03\x12\x13\n" +
-	"\x0fPRIORITY_URGENT\x10\x04\"P\n" +
-	"\x12CreateIssueRequest\x12\x16\n" +
-	"\x06parent\x18\x01 \x01(\tR\x06parent\x12\"\n" +
-	"\x05issue\x18\x02 \x01(\v2\f.pm.v1.IssueR\x05issue\"9\n" +
+	"\x0fPRIORITY_URGENT\x10\x04:k\xeaAh\n" +
+	"\x1dpm.foundations.internal/Issue\x128workspaces/{workspace}/projects/{project}/issues/{issue}*\x06issues2\x05issue\"~\n" +
+	"\x12CreateIssueRequest\x12>\n" +
+	"\x06parent\x18\x01 \x01(\tB&\xe2A\x01\x02\xfaA\x1f\x12\x1dpm.foundations.internal/IssueR\x06parent\x12(\n" +
+	"\x05issue\x18\x02 \x01(\v2\f.pm.v1.IssueB\x04\xe2A\x01\x02R\x05issue\"9\n" +
 	"\x13CreateIssueResponse\x12\"\n" +
-	"\x05issue\x18\x01 \x01(\v2\f.pm.v1.IssueR\x05issue\"%\n" +
-	"\x0fGetIssueRequest\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\"6\n" +
+	"\x05issue\x18\x01 \x01(\v2\f.pm.v1.IssueR\x05issue\"M\n" +
+	"\x0fGetIssueRequest\x12:\n" +
+	"\x04name\x18\x01 \x01(\tB&\xe2A\x01\x02\xfaA\x1f\n" +
+	"\x1dpm.foundations.internal/IssueR\x04name\"6\n" +
 	"\x10GetIssueResponse\x12\"\n" +
-	"\x05issue\x18\x01 \x01(\v2\f.pm.v1.IssueR\x05issue\"\xae\x01\n" +
-	"\x11ListIssuesRequest\x12\x16\n" +
-	"\x06parent\x18\x01 \x01(\tR\x06parent\x12\x1b\n" +
-	"\tpage_size\x18\x02 \x01(\x05R\bpageSize\x12\x1d\n" +
+	"\x05issue\x18\x01 \x01(\v2\f.pm.v1.IssueR\x05issue\"\xda\x01\n" +
+	"\x11ListIssuesRequest\x12>\n" +
+	"\x06parent\x18\x01 \x01(\tB&\xe2A\x01\x02\xfaA\x1f\x12\x1dpm.foundations.internal/IssueR\x06parent\x12!\n" +
+	"\tpage_size\x18\x02 \x01(\x05B\x04\xe2A\x01\x01R\bpageSize\x12#\n" +
 	"\n" +
-	"page_token\x18\x03 \x01(\tR\tpageToken\x12/\n" +
-	"\bstatuses\x18\x04 \x03(\x0e2\x13.pm.v1.Issue.StatusR\bstatuses\x12\x14\n" +
-	"\x05label\x18\x05 \x01(\tR\x05label\"b\n" +
+	"page_token\x18\x03 \x01(\tB\x04\xe2A\x01\x01R\tpageToken\x12\x1c\n" +
+	"\x06filter\x18\x04 \x01(\tB\x04\xe2A\x01\x01R\x06filter\x12\x1f\n" +
+	"\border_by\x18\x05 \x01(\tB\x04\xe2A\x01\x01R\aorderBy\"b\n" +
 	"\x12ListIssuesResponse\x12$\n" +
 	"\x06issues\x18\x01 \x03(\v2\f.pm.v1.IssueR\x06issues\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"u\n" +
-	"\x12UpdateIssueRequest\x12\"\n" +
-	"\x05issue\x18\x01 \x01(\v2\f.pm.v1.IssueR\x05issue\x12;\n" +
-	"\vupdate_mask\x18\x02 \x01(\v2\x1a.google.protobuf.FieldMaskR\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\x81\x01\n" +
+	"\x12UpdateIssueRequest\x12(\n" +
+	"\x05issue\x18\x01 \x01(\v2\f.pm.v1.IssueB\x04\xe2A\x01\x02R\x05issue\x12A\n" +
+	"\vupdate_mask\x18\x02 \x01(\v2\x1a.google.protobuf.FieldMaskB\x04\xe2A\x01\x01R\n" +
 	"updateMask\"9\n" +
 	"\x13UpdateIssueResponse\x12\"\n" +
-	"\x05issue\x18\x01 \x01(\v2\f.pm.v1.IssueR\x05issue\"x\n" +
-	"\x10MoveIssueRequest\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
-	"\x04etag\x18\x02 \x01(\tR\x04etag\x12\x18\n" +
-	"\x06before\x18\x03 \x01(\tH\x00R\x06before\x12\x16\n" +
-	"\x05after\x18\x04 \x01(\tH\x00R\x05afterB\n" +
+	"\x05issue\x18\x01 \x01(\v2\f.pm.v1.IssueR\x05issue\"\xee\x01\n" +
+	"\x10MoveIssueRequest\x12:\n" +
+	"\x04name\x18\x01 \x01(\tB&\xe2A\x01\x02\xfaA\x1f\n" +
+	"\x1dpm.foundations.internal/IssueR\x04name\x12\x18\n" +
+	"\x04etag\x18\x02 \x01(\tB\x04\xe2A\x01\x01R\x04etag\x12<\n" +
+	"\x06before\x18\x03 \x01(\tB\"\xfaA\x1f\n" +
+	"\x1dpm.foundations.internal/IssueH\x00R\x06before\x12:\n" +
+	"\x05after\x18\x04 \x01(\tB\"\xfaA\x1f\n" +
+	"\x1dpm.foundations.internal/IssueH\x00R\x05afterB\n" +
 	"\n" +
 	"\bposition\"7\n" +
 	"\x11MoveIssueResponse\x12\"\n" +
-	"\x05issue\x18\x01 \x01(\v2\f.pm.v1.IssueR\x05issue\"<\n" +
-	"\x12DeleteIssueRequest\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
-	"\x04etag\x18\x02 \x01(\tR\x04etag\"\x15\n" +
+	"\x05issue\x18\x01 \x01(\v2\f.pm.v1.IssueR\x05issue\"j\n" +
+	"\x12DeleteIssueRequest\x12:\n" +
+	"\x04name\x18\x01 \x01(\tB&\xe2A\x01\x02\xfaA\x1f\n" +
+	"\x1dpm.foundations.internal/IssueR\x04name\x12\x18\n" +
+	"\x04etag\x18\x02 \x01(\tB\x04\xe2A\x01\x01R\x04etag\"\x15\n" +
 	"\x13DeleteIssueResponse2\xaa\x03\n" +
 	"\fIssueService\x12D\n" +
 	"\vCreateIssue\x12\x19.pm.v1.CreateIssueRequest\x1a\x1a.pm.v1.CreateIssueResponse\x12@\n" +
@@ -1071,29 +1140,28 @@ var file_pm_v1_issue_proto_depIdxs = []int32{
 	2,  // 4: pm.v1.CreateIssueRequest.issue:type_name -> pm.v1.Issue
 	2,  // 5: pm.v1.CreateIssueResponse.issue:type_name -> pm.v1.Issue
 	2,  // 6: pm.v1.GetIssueResponse.issue:type_name -> pm.v1.Issue
-	0,  // 7: pm.v1.ListIssuesRequest.statuses:type_name -> pm.v1.Issue.Status
-	2,  // 8: pm.v1.ListIssuesResponse.issues:type_name -> pm.v1.Issue
-	2,  // 9: pm.v1.UpdateIssueRequest.issue:type_name -> pm.v1.Issue
-	16, // 10: pm.v1.UpdateIssueRequest.update_mask:type_name -> google.protobuf.FieldMask
-	2,  // 11: pm.v1.UpdateIssueResponse.issue:type_name -> pm.v1.Issue
-	2,  // 12: pm.v1.MoveIssueResponse.issue:type_name -> pm.v1.Issue
-	3,  // 13: pm.v1.IssueService.CreateIssue:input_type -> pm.v1.CreateIssueRequest
-	5,  // 14: pm.v1.IssueService.GetIssue:input_type -> pm.v1.GetIssueRequest
-	7,  // 15: pm.v1.IssueService.ListIssues:input_type -> pm.v1.ListIssuesRequest
-	9,  // 16: pm.v1.IssueService.UpdateIssue:input_type -> pm.v1.UpdateIssueRequest
-	11, // 17: pm.v1.IssueService.MoveIssue:input_type -> pm.v1.MoveIssueRequest
-	13, // 18: pm.v1.IssueService.DeleteIssue:input_type -> pm.v1.DeleteIssueRequest
-	4,  // 19: pm.v1.IssueService.CreateIssue:output_type -> pm.v1.CreateIssueResponse
-	6,  // 20: pm.v1.IssueService.GetIssue:output_type -> pm.v1.GetIssueResponse
-	8,  // 21: pm.v1.IssueService.ListIssues:output_type -> pm.v1.ListIssuesResponse
-	10, // 22: pm.v1.IssueService.UpdateIssue:output_type -> pm.v1.UpdateIssueResponse
-	12, // 23: pm.v1.IssueService.MoveIssue:output_type -> pm.v1.MoveIssueResponse
-	14, // 24: pm.v1.IssueService.DeleteIssue:output_type -> pm.v1.DeleteIssueResponse
-	19, // [19:25] is the sub-list for method output_type
-	13, // [13:19] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	2,  // 7: pm.v1.ListIssuesResponse.issues:type_name -> pm.v1.Issue
+	2,  // 8: pm.v1.UpdateIssueRequest.issue:type_name -> pm.v1.Issue
+	16, // 9: pm.v1.UpdateIssueRequest.update_mask:type_name -> google.protobuf.FieldMask
+	2,  // 10: pm.v1.UpdateIssueResponse.issue:type_name -> pm.v1.Issue
+	2,  // 11: pm.v1.MoveIssueResponse.issue:type_name -> pm.v1.Issue
+	3,  // 12: pm.v1.IssueService.CreateIssue:input_type -> pm.v1.CreateIssueRequest
+	5,  // 13: pm.v1.IssueService.GetIssue:input_type -> pm.v1.GetIssueRequest
+	7,  // 14: pm.v1.IssueService.ListIssues:input_type -> pm.v1.ListIssuesRequest
+	9,  // 15: pm.v1.IssueService.UpdateIssue:input_type -> pm.v1.UpdateIssueRequest
+	11, // 16: pm.v1.IssueService.MoveIssue:input_type -> pm.v1.MoveIssueRequest
+	13, // 17: pm.v1.IssueService.DeleteIssue:input_type -> pm.v1.DeleteIssueRequest
+	4,  // 18: pm.v1.IssueService.CreateIssue:output_type -> pm.v1.CreateIssueResponse
+	6,  // 19: pm.v1.IssueService.GetIssue:output_type -> pm.v1.GetIssueResponse
+	8,  // 20: pm.v1.IssueService.ListIssues:output_type -> pm.v1.ListIssuesResponse
+	10, // 21: pm.v1.IssueService.UpdateIssue:output_type -> pm.v1.UpdateIssueResponse
+	12, // 22: pm.v1.IssueService.MoveIssue:output_type -> pm.v1.MoveIssueResponse
+	14, // 23: pm.v1.IssueService.DeleteIssue:output_type -> pm.v1.DeleteIssueResponse
+	18, // [18:24] is the sub-list for method output_type
+	12, // [12:18] is the sub-list for method input_type
+	12, // [12:12] is the sub-list for extension type_name
+	12, // [12:12] is the sub-list for extension extendee
+	0,  // [0:12] is the sub-list for field type_name
 }
 
 func init() { file_pm_v1_issue_proto_init() }

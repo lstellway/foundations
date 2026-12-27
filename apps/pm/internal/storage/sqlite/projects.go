@@ -11,6 +11,8 @@ import (
 
 	"github.com/lstellway/foundations/apps/pm/internal/storage"
 	pmv1 "github.com/lstellway/foundations/gen/pm/v1"
+	"github.com/lstellway/foundations/platform/listing"
+	"github.com/lstellway/foundations/platform/sqlitedb"
 )
 
 // projectRow is a projects table row. Converting to and from proto happens
@@ -22,6 +24,7 @@ type projectRow struct {
 	CreateTime  int64
 	UpdateTime  int64
 	Etag        string
+	Creator     string
 }
 
 func toProjectRow(p *pmv1.Project) projectRow {
@@ -32,6 +35,7 @@ func toProjectRow(p *pmv1.Project) projectRow {
 		CreateTime:  p.GetCreateTime().AsTime().UnixNano(),
 		UpdateTime:  p.GetUpdateTime().AsTime().UnixNano(),
 		Etag:        p.GetEtag(),
+		Creator:     p.GetCreator(),
 	}
 }
 
@@ -43,35 +47,37 @@ func (r projectRow) toProto() *pmv1.Project {
 		CreateTime:  timestamppb.New(time.Unix(0, r.CreateTime)),
 		UpdateTime:  timestamppb.New(time.Unix(0, r.UpdateTime)),
 		Etag:        r.Etag,
+		Creator:     r.Creator,
 	}
 }
 
-const projectColumns = "name, display_name, description, create_time, update_time, etag"
+const projectColumns = "name, display_name, description, create_time, update_time, etag, creator"
 
 func scanProject(scan func(...any) error) (*pmv1.Project, error) {
 	var r projectRow
-	if err := scan(&r.Name, &r.DisplayName, &r.Description, &r.CreateTime, &r.UpdateTime, &r.Etag); err != nil {
+	if err := scan(&r.Name, &r.DisplayName, &r.Description, &r.CreateTime, &r.UpdateTime, &r.Etag, &r.Creator); err != nil {
 		return nil, err
 	}
 	return r.toProto(), nil
 }
 
-type projects struct{ q querier }
+type projects struct{ db *sqlitedb.DB }
 
 func (p projects) Create(ctx context.Context, project *pmv1.Project) error {
 	r := toProjectRow(project)
-	res, err := p.q.ExecContext(ctx,
-		`INSERT INTO projects (`+projectColumns+`) VALUES (?, ?, ?, ?, ?, ?)
+	res, err := p.db.Q(ctx).ExecContext(ctx,
+		`INSERT INTO projects (workspace, `+projectColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT (name) DO NOTHING`,
-		r.Name, r.DisplayName, r.Description, r.CreateTime, r.UpdateTime, r.Etag)
+		storage.ProjectWorkspace(r.Name), r.Name, r.DisplayName, r.Description,
+		r.CreateTime, r.UpdateTime, r.Etag, r.Creator)
 	if err != nil {
 		return fmt.Errorf("create project: %w", err)
 	}
-	return expectOneRow(res, storage.ErrAlreadyExists)
+	return sqlitedb.ExpectOneRow(res, storage.ErrAlreadyExists)
 }
 
 func (p projects) Get(ctx context.Context, name string) (*pmv1.Project, error) {
-	row := p.q.QueryRowContext(ctx, `SELECT `+projectColumns+` FROM projects WHERE name = ?`, name)
+	row := p.db.Q(ctx).QueryRowContext(ctx, `SELECT `+projectColumns+` FROM projects WHERE name = ?`, name)
 	project, err := scanProject(row.Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, storage.ErrNotFound
@@ -82,10 +88,18 @@ func (p projects) Get(ctx context.Context, name string) (*pmv1.Project, error) {
 	return project, nil
 }
 
-func (p projects) List(ctx context.Context, after string, limit int) ([]*pmv1.Project, error) {
-	rows, err := p.q.QueryContext(ctx,
-		`SELECT `+projectColumns+` FROM projects WHERE name > ? ORDER BY name LIMIT ?`,
-		after, limit)
+// projectColumnsByField stores the fields of storage.ProjectSchema.
+var projectColumnsByField = sqlitedb.Columns{
+	"name":         "name",
+	"display_name": "display_name",
+	"creator":      "creator",
+	"create_time":  "create_time",
+	"update_time":  "update_time",
+}
+
+func (p projects) List(ctx context.Context, workspace string, q listing.Query) ([]*pmv1.Project, error) {
+	rows, err := projectColumnsByField.Query(ctx, p.db.Q(ctx),
+		`SELECT `+projectColumns+` FROM projects WHERE workspace = ?`, []any{workspace}, q)
 	if err != nil {
 		return nil, fmt.Errorf("list projects: %w", err)
 	}
@@ -107,32 +121,20 @@ func (p projects) List(ctx context.Context, after string, limit int) ([]*pmv1.Pr
 
 func (p projects) Update(ctx context.Context, project *pmv1.Project) error {
 	r := toProjectRow(project)
-	res, err := p.q.ExecContext(ctx,
+	res, err := p.db.Q(ctx).ExecContext(ctx,
 		`UPDATE projects SET display_name = ?, description = ?, update_time = ?, etag = ?
 		 WHERE name = ?`,
 		r.DisplayName, r.Description, r.UpdateTime, r.Etag, r.Name)
 	if err != nil {
 		return fmt.Errorf("update project: %w", err)
 	}
-	return expectOneRow(res, storage.ErrNotFound)
+	return sqlitedb.ExpectOneRow(res, storage.ErrNotFound)
 }
 
 func (p projects) Delete(ctx context.Context, name string) error {
-	res, err := p.q.ExecContext(ctx, `DELETE FROM projects WHERE name = ?`, name)
+	res, err := p.db.Q(ctx).ExecContext(ctx, `DELETE FROM projects WHERE name = ?`, name)
 	if err != nil {
 		return fmt.Errorf("delete project: %w", err)
 	}
-	return expectOneRow(res, storage.ErrNotFound)
-}
-
-// expectOneRow returns errNone if a statement changed no rows.
-func expectOneRow(res sql.Result, errNone error) error {
-	n, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if n == 0 {
-		return errNone
-	}
-	return nil
+	return sqlitedb.ExpectOneRow(res, storage.ErrNotFound)
 }

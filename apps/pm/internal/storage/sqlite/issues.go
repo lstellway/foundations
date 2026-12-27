@@ -6,13 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/lstellway/foundations/apps/pm/internal/storage"
 	pmv1 "github.com/lstellway/foundations/gen/pm/v1"
+	"github.com/lstellway/foundations/platform/listing"
+	"github.com/lstellway/foundations/platform/sqlitedb"
 )
 
 // issueRow is an issues table row. Converting to and from proto happens only
@@ -30,6 +31,7 @@ type issueRow struct {
 	CreateTime  int64
 	UpdateTime  int64
 	Etag        string
+	Creator     string
 }
 
 func toIssueRow(i *pmv1.Issue) (issueRow, error) {
@@ -53,6 +55,7 @@ func toIssueRow(i *pmv1.Issue) (issueRow, error) {
 		CreateTime:  i.GetCreateTime().AsTime().UnixNano(),
 		UpdateTime:  i.GetUpdateTime().AsTime().UnixNano(),
 		Etag:        i.GetEtag(),
+		Creator:     i.GetCreator(),
 	}, nil
 }
 
@@ -76,26 +79,27 @@ func (r issueRow) toProto() (*pmv1.Issue, error) {
 		CreateTime:  timestamppb.New(time.Unix(0, r.CreateTime)),
 		UpdateTime:  timestamppb.New(time.Unix(0, r.UpdateTime)),
 		Etag:        r.Etag,
+		Creator:     r.Creator,
 	}, nil
 }
 
-const issueColumns = "name, project, title, description, status, priority, due_date, labels, rank, create_time, update_time, etag"
+const issueColumns = "name, project, title, description, status, priority, due_date, labels, rank, create_time, update_time, etag, creator"
 
 func scanIssue(scan func(...any) error) (*pmv1.Issue, error) {
 	var r issueRow
 	err := scan(&r.Name, &r.Project, &r.Title, &r.Description, &r.Status, &r.Priority,
-		&r.DueDate, &r.Labels, &r.Rank, &r.CreateTime, &r.UpdateTime, &r.Etag)
+		&r.DueDate, &r.Labels, &r.Rank, &r.CreateTime, &r.UpdateTime, &r.Etag, &r.Creator)
 	if err != nil {
 		return nil, err
 	}
 	return r.toProto()
 }
 
-type issues struct{ q querier }
+type issues struct{ db *sqlitedb.DB }
 
 func (i issues) NextNumber(ctx context.Context, project string) (int64, error) {
 	var n int64
-	err := i.q.QueryRowContext(ctx,
+	err := i.db.Q(ctx).QueryRowContext(ctx,
 		`UPDATE projects SET last_issue_number = last_issue_number + 1 WHERE name = ?
 		 RETURNING last_issue_number`, project).Scan(&n)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -112,18 +116,18 @@ func (i issues) Create(ctx context.Context, issue *pmv1.Issue) error {
 	if err != nil {
 		return fmt.Errorf("create issue: %w", err)
 	}
-	_, err = i.q.ExecContext(ctx,
-		`INSERT INTO issues (`+issueColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	_, err = i.db.Q(ctx).ExecContext(ctx,
+		`INSERT INTO issues (`+issueColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		r.Name, r.Project, r.Title, r.Description, r.Status, r.Priority,
-		r.DueDate, r.Labels, r.Rank, r.CreateTime, r.UpdateTime, r.Etag)
+		r.DueDate, r.Labels, r.Rank, r.CreateTime, r.UpdateTime, r.Etag, r.Creator)
 	if err != nil {
-		return constraintError(err, "create issue")
+		return writeError(err, "create issue")
 	}
 	return nil
 }
 
 func (i issues) Get(ctx context.Context, name string) (*pmv1.Issue, error) {
-	row := i.q.QueryRowContext(ctx, `SELECT `+issueColumns+` FROM issues WHERE name = ?`, name)
+	row := i.db.Q(ctx).QueryRowContext(ctx, `SELECT `+issueColumns+` FROM issues WHERE name = ?`, name)
 	issue, err := scanIssue(row.Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, storage.ErrNotFound
@@ -134,36 +138,23 @@ func (i issues) Get(ctx context.Context, name string) (*pmv1.Issue, error) {
 	return issue, nil
 }
 
-func (i issues) List(ctx context.Context, q storage.IssueQuery) ([]*pmv1.Issue, error) {
-	where := []string{"project = ?"}
-	args := []any{q.Project}
-	if q.After != "" {
-		if q.Reverse {
-			where = append(where, "rank < ?")
-		} else {
-			where = append(where, "rank > ?")
-		}
-		args = append(args, q.After)
-	}
-	if len(q.Statuses) > 0 {
-		where = append(where, "status IN (?"+strings.Repeat(", ?", len(q.Statuses)-1)+")")
-		for _, s := range q.Statuses {
-			args = append(args, int32(s))
-		}
-	}
-	if q.Label != "" {
-		where = append(where, "EXISTS (SELECT 1 FROM json_each(labels) WHERE value = ?)")
-		args = append(args, q.Label)
-	}
-	order := "rank"
-	if q.Reverse {
-		order = "rank DESC"
-	}
-	args = append(args, q.Limit)
+// issueColumnsByField stores the fields of storage.IssueSchema.
+var issueColumnsByField = sqlitedb.Columns{
+	"name":        "name",
+	"title":       "title",
+	"status":      "status",
+	"priority":    "priority",
+	"due_date":    "due_date",
+	"labels":      "labels",
+	"rank":        "rank",
+	"creator":     "creator",
+	"create_time": "create_time",
+	"update_time": "update_time",
+}
 
-	rows, err := i.q.QueryContext(ctx,
-		`SELECT `+issueColumns+` FROM issues WHERE `+strings.Join(where, " AND ")+
-			` ORDER BY `+order+` LIMIT ?`, args...)
+func (i issues) List(ctx context.Context, project string, q listing.Query) ([]*pmv1.Issue, error) {
+	rows, err := issueColumnsByField.Query(ctx, i.db.Q(ctx),
+		`SELECT `+issueColumns+` FROM issues WHERE project = ?`, []any{project}, q)
 	if err != nil {
 		return nil, fmt.Errorf("list issues: %w", err)
 	}
@@ -188,22 +179,22 @@ func (i issues) Update(ctx context.Context, issue *pmv1.Issue) error {
 	if err != nil {
 		return fmt.Errorf("update issue: %w", err)
 	}
-	res, err := i.q.ExecContext(ctx,
+	res, err := i.db.Q(ctx).ExecContext(ctx,
 		`UPDATE issues SET title = ?, description = ?, status = ?, priority = ?, due_date = ?,
 		 labels = ?, rank = ?, update_time = ?, etag = ?
 		 WHERE name = ?`,
 		r.Title, r.Description, r.Status, r.Priority, r.DueDate,
 		r.Labels, r.Rank, r.UpdateTime, r.Etag, r.Name)
 	if err != nil {
-		return constraintError(err, "update issue")
+		return writeError(err, "update issue")
 	}
-	return expectOneRow(res, storage.ErrNotFound)
+	return sqlitedb.ExpectOneRow(res, storage.ErrNotFound)
 }
 
 func (i issues) Delete(ctx context.Context, name string) error {
-	res, err := i.q.ExecContext(ctx, `DELETE FROM issues WHERE name = ?`, name)
+	res, err := i.db.Q(ctx).ExecContext(ctx, `DELETE FROM issues WHERE name = ?`, name)
 	if err != nil {
 		return fmt.Errorf("delete issue: %w", err)
 	}
-	return expectOneRow(res, storage.ErrNotFound)
+	return sqlitedb.ExpectOneRow(res, storage.ErrNotFound)
 }

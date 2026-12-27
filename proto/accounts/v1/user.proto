@@ -1,0 +1,184 @@
+syntax = "proto3";
+
+package accounts.v1;
+
+import "google/api/field_behavior.proto";
+import "google/api/resource.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+
+// UserService manages the people who can use the server.
+service UserService {
+  // GetUser returns one user by name. "users/me" names the caller. Callers
+  // other than the user and admins see only name and display_name.
+  rpc GetUser(GetUserRequest) returns (GetUserResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // ListUsers returns users, one page at a time. Admins only.
+  rpc ListUsers(ListUsersRequest) returns (ListUsersResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // CreateUser creates an active user, with a personal workspace they own.
+  // Admins only.
+  rpc CreateUser(CreateUserRequest) returns (CreateUserResponse);
+
+  // UpdateUser changes the fields named in update_mask. Users can change
+  // their own display_name; admins can change every updatable field of
+  // every user, except that the last active admin cannot be demoted. If
+  // that changes nothing, it returns the user as is, with the same etag.
+  rpc UpdateUser(UpdateUserRequest) returns (UpdateUserResponse);
+
+  // DisableUser stops a user from using the server: every request with
+  // their credentials fails from then on. Nothing else about the user
+  // changes. Admins only. The last active admin cannot be disabled.
+  // Disabling a disabled user returns it as is, with the same etag.
+  rpc DisableUser(DisableUserRequest) returns (DisableUserResponse);
+
+  // EnableUser lets a disabled user use the server again. Admins only.
+  // Enabling an active user returns it as is, with the same etag.
+  rpc EnableUser(EnableUserRequest) returns (EnableUserResponse);
+}
+
+// User is a person who can use the server.
+message User {
+  option (google.api.resource) = {
+    type: "accounts.foundations.internal/User"
+    pattern: "users/{user}"
+    singular: "user"
+    plural: "users"
+  };
+
+  // Whether the user can use the server.
+  enum State {
+    // Not set. Never returned.
+    STATE_UNSPECIFIED = 0;
+    // The user's credentials work.
+    STATE_ACTIVE = 1;
+    // Every request with the user's credentials fails.
+    STATE_DISABLED = 2;
+  }
+
+  // Resource name, in the form "users/{user}". Assigned by the server.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // The name shown to other people. At most 200 characters.
+  string display_name = 2 [(google.api.field_behavior) = REQUIRED];
+  // Email address. Unique, and stored in lower case. Shown only to the
+  // user and to admins.
+  string email = 3 [(google.api.field_behavior) = REQUIRED];
+  // Admins manage users.
+  bool admin = 4 [(google.api.field_behavior) = OPTIONAL];
+  // Change it with DisableUser and EnableUser.
+  State state = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When the user was created.
+  google.protobuf.Timestamp create_time = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When the user was last changed.
+  google.protobuf.Timestamp update_time = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Changes on every update. Send it back on update to make the request
+  // fail if someone else changed the user in the meantime.
+  string etag = 8 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// The request for GetUser.
+message GetUserRequest {
+  // Resource name, in the form "users/{user}", or "users/me" for the caller.
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "accounts.foundations.internal/User"
+  ];
+}
+
+// The response from GetUser.
+message GetUserResponse {
+  // The user.
+  User user = 1;
+}
+
+// The request for ListUsers.
+message ListUsersRequest {
+  // Maximum number of users to return. 0 means the default (50); values
+  // above 1,000 are treated as 1,000.
+  int32 page_size = 1 [(google.api.field_behavior) = OPTIONAL];
+  // next_page_token from a previous response, to fetch the following page.
+  string page_token = 2 [(google.api.field_behavior) = OPTIONAL];
+  // Only return users that match, in AIP-160 syntax, such as
+  // `email = "ana@example.com"` or `admin = true AND state = STATE_ACTIVE`.
+  // Fields: email, display_name, admin, state, create_time and update_time.
+  string filter = 3 [(google.api.field_behavior) = OPTIONAL];
+  // Sort order: a comma-separated list of fields, each optionally followed
+  // by " desc". Fields: name, display_name, email, create_time and
+  // update_time. Default: "name", which is oldest first.
+  string order_by = 4 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// The response from ListUsers.
+message ListUsersResponse {
+  // The users, in the requested order.
+  repeated User users = 1;
+  // Pass as page_token to fetch the next page. Empty on the last page.
+  string next_page_token = 2;
+}
+
+// The request for CreateUser.
+message CreateUserRequest {
+  // The user to create. Only display_name, email and admin are used.
+  User user = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+// The response from CreateUser.
+message CreateUserResponse {
+  // The created user.
+  User user = 1;
+}
+
+// The request for UpdateUser.
+message UpdateUserRequest {
+  // The user to update, identified by name. Set etag to guard against
+  // overwriting someone else's change.
+  User user = 1 [(google.api.field_behavior) = REQUIRED];
+  // Fields to update: any of "display_name", "email" and "admin", or "*"
+  // for all of them. When empty, every non-empty updatable field in user is
+  // updated.
+  google.protobuf.FieldMask update_mask = 2 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// The response from UpdateUser.
+message UpdateUserResponse {
+  // The updated user.
+  User user = 1;
+}
+
+// The request for DisableUser.
+message DisableUserRequest {
+  // Resource name, in the form "users/{user}".
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "accounts.foundations.internal/User"
+  ];
+  // When set, the request fails if the user's etag no longer matches.
+  string etag = 2 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// The response from DisableUser.
+message DisableUserResponse {
+  // The disabled user.
+  User user = 1;
+}
+
+// The request for EnableUser.
+message EnableUserRequest {
+  // Resource name, in the form "users/{user}".
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "accounts.foundations.internal/User"
+  ];
+  // When set, the request fails if the user's etag no longer matches.
+  string etag = 2 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// The response from EnableUser.
+message EnableUserResponse {
+  // The enabled user.
+  User user = 1;
+}

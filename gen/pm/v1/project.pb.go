@@ -7,6 +7,7 @@
 package pmv1
 
 import (
+	_ "google.golang.org/genproto/googleapis/api/annotations"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	fieldmaskpb "google.golang.org/protobuf/types/known/fieldmaskpb"
@@ -23,22 +24,25 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// Project is a container for work.
+// Project is a container for work, inside a workspace.
 type Project struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Resource name, in the form "projects/{project}". Assigned by the server.
+	// Resource name, in the form "workspaces/{workspace}/projects/{project}".
+	// Assigned by the server.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	// Human-readable name. Required; at most 200 characters.
+	// Human-readable name. At most 200 characters.
 	DisplayName string `protobuf:"bytes,2,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
-	// Longer description. Optional; at most 10,000 characters.
+	// Longer description. At most 10,000 characters.
 	Description string `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
-	// When the project was created. Set by the server.
+	// When the project was created.
 	CreateTime *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
-	// When the project was last changed. Set by the server.
+	// When the project was last changed.
 	UpdateTime *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"`
 	// Changes on every update. Send it back on update or delete to make the
 	// request fail if someone else changed the project in the meantime.
-	Etag          string `protobuf:"bytes,6,opt,name=etag,proto3" json:"etag,omitempty"`
+	Etag string `protobuf:"bytes,6,opt,name=etag,proto3" json:"etag,omitempty"`
+	// The user who created the project, as "users/{user}".
+	Creator       string `protobuf:"bytes,7,opt,name=creator,proto3" json:"creator,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -115,8 +119,19 @@ func (x *Project) GetEtag() string {
 	return ""
 }
 
+func (x *Project) GetCreator() string {
+	if x != nil {
+		return x.Creator
+	}
+	return ""
+}
+
+// The request for CreateProject.
 type CreateProjectRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	// The workspace to create the project in, in the form
+	// "workspaces/{workspace}".
+	Parent string `protobuf:"bytes,2,opt,name=parent,proto3" json:"parent,omitempty"`
 	// The project to create. Only display_name and description are used.
 	Project       *Project `protobuf:"bytes,1,opt,name=project,proto3" json:"project,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -153,6 +168,13 @@ func (*CreateProjectRequest) Descriptor() ([]byte, []int) {
 	return file_pm_v1_project_proto_rawDescGZIP(), []int{1}
 }
 
+func (x *CreateProjectRequest) GetParent() string {
+	if x != nil {
+		return x.Parent
+	}
+	return ""
+}
+
 func (x *CreateProjectRequest) GetProject() *Project {
 	if x != nil {
 		return x.Project
@@ -160,9 +182,11 @@ func (x *CreateProjectRequest) GetProject() *Project {
 	return nil
 }
 
+// The response from CreateProject.
 type CreateProjectResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Project       *Project               `protobuf:"bytes,1,opt,name=project,proto3" json:"project,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The created project.
+	Project       *Project `protobuf:"bytes,1,opt,name=project,proto3" json:"project,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -204,9 +228,10 @@ func (x *CreateProjectResponse) GetProject() *Project {
 	return nil
 }
 
+// The request for GetProject.
 type GetProjectRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Resource name, in the form "projects/{project}".
+	// Resource name, in the form "workspaces/{workspace}/projects/{project}".
 	Name          string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -249,9 +274,11 @@ func (x *GetProjectRequest) GetName() string {
 	return ""
 }
 
+// The response from GetProject.
 type GetProjectResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Project       *Project               `protobuf:"bytes,1,opt,name=project,proto3" json:"project,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The project.
+	Project       *Project `protobuf:"bytes,1,opt,name=project,proto3" json:"project,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -293,13 +320,25 @@ func (x *GetProjectResponse) GetProject() *Project {
 	return nil
 }
 
+// The request for ListProjects.
 type ListProjectsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	// The workspace whose projects to list, in the form
+	// "workspaces/{workspace}".
+	Parent string `protobuf:"bytes,3,opt,name=parent,proto3" json:"parent,omitempty"`
 	// Maximum number of projects to return. 0 means the default (50); values
 	// above 1,000 are treated as 1,000.
 	PageSize int32 `protobuf:"varint,1,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
 	// next_page_token from a previous response, to fetch the following page.
-	PageToken     string `protobuf:"bytes,2,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	PageToken string `protobuf:"bytes,2,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	// Only return projects that match, in AIP-160 syntax, such as
+	// `creator = "users/me"`. Fields: display_name, creator ("users/me" names
+	// the caller), create_time and update_time.
+	Filter string `protobuf:"bytes,4,opt,name=filter,proto3" json:"filter,omitempty"`
+	// Sort order: a comma-separated list of fields, each optionally followed
+	// by " desc". Fields: name, display_name, create_time and update_time.
+	// Default: "name", which is oldest first.
+	OrderBy       string `protobuf:"bytes,5,opt,name=order_by,json=orderBy,proto3" json:"order_by,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -334,6 +373,13 @@ func (*ListProjectsRequest) Descriptor() ([]byte, []int) {
 	return file_pm_v1_project_proto_rawDescGZIP(), []int{5}
 }
 
+func (x *ListProjectsRequest) GetParent() string {
+	if x != nil {
+		return x.Parent
+	}
+	return ""
+}
+
 func (x *ListProjectsRequest) GetPageSize() int32 {
 	if x != nil {
 		return x.PageSize
@@ -348,9 +394,25 @@ func (x *ListProjectsRequest) GetPageToken() string {
 	return ""
 }
 
+func (x *ListProjectsRequest) GetFilter() string {
+	if x != nil {
+		return x.Filter
+	}
+	return ""
+}
+
+func (x *ListProjectsRequest) GetOrderBy() string {
+	if x != nil {
+		return x.OrderBy
+	}
+	return ""
+}
+
+// The response from ListProjects.
 type ListProjectsResponse struct {
-	state    protoimpl.MessageState `protogen:"open.v1"`
-	Projects []*Project             `protobuf:"bytes,1,rep,name=projects,proto3" json:"projects,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The projects, in the requested order.
+	Projects []*Project `protobuf:"bytes,1,rep,name=projects,proto3" json:"projects,omitempty"`
 	// Pass as page_token to fetch the next page. Empty on the last page.
 	NextPageToken string `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -401,6 +463,7 @@ func (x *ListProjectsResponse) GetNextPageToken() string {
 	return ""
 }
 
+// The request for UpdateProject.
 type UpdateProjectRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The project to update, identified by name. Set etag to guard against
@@ -457,9 +520,11 @@ func (x *UpdateProjectRequest) GetUpdateMask() *fieldmaskpb.FieldMask {
 	return nil
 }
 
+// The response from UpdateProject.
 type UpdateProjectResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Project       *Project               `protobuf:"bytes,1,opt,name=project,proto3" json:"project,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The updated project.
+	Project       *Project `protobuf:"bytes,1,opt,name=project,proto3" json:"project,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -501,9 +566,10 @@ func (x *UpdateProjectResponse) GetProject() *Project {
 	return nil
 }
 
+// The request for DeleteProject.
 type DeleteProjectRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Resource name, in the form "projects/{project}".
+	// Resource name, in the form "workspaces/{workspace}/projects/{project}".
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// When set, the delete fails if the project's etag no longer matches.
 	Etag string `protobuf:"bytes,2,opt,name=etag,proto3" json:"etag,omitempty"`
@@ -565,6 +631,7 @@ func (x *DeleteProjectRequest) GetForce() bool {
 	return false
 }
 
+// The response from DeleteProject. It is empty, leaving room to add fields later.
 type DeleteProjectResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -605,41 +672,50 @@ var File_pm_v1_project_proto protoreflect.FileDescriptor
 
 const file_pm_v1_project_proto_rawDesc = "" +
 	"\n" +
-	"\x13pm/v1/project.proto\x12\x05pm.v1\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xf0\x01\n" +
-	"\aProject\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x12!\n" +
-	"\fdisplay_name\x18\x02 \x01(\tR\vdisplayName\x12 \n" +
-	"\vdescription\x18\x03 \x01(\tR\vdescription\x12;\n" +
-	"\vcreate_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"createTime\x12;\n" +
-	"\vupdate_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"updateTime\x12\x12\n" +
-	"\x04etag\x18\x06 \x01(\tR\x04etag\"@\n" +
-	"\x14CreateProjectRequest\x12(\n" +
-	"\aproject\x18\x01 \x01(\v2\x0e.pm.v1.ProjectR\aproject\"A\n" +
+	"\x13pm/v1/project.proto\x12\x05pm.v1\x1a\x1fgoogle/api/field_behavior.proto\x1a\x19google/api/resource.proto\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xbf\x03\n" +
+	"\aProject\x12\x18\n" +
+	"\x04name\x18\x01 \x01(\tB\x04\xe2A\x01\bR\x04name\x12'\n" +
+	"\fdisplay_name\x18\x02 \x01(\tB\x04\xe2A\x01\x02R\vdisplayName\x12&\n" +
+	"\vdescription\x18\x03 \x01(\tB\x04\xe2A\x01\x01R\vdescription\x12A\n" +
+	"\vcreate_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampB\x04\xe2A\x01\x03R\n" +
+	"createTime\x12A\n" +
+	"\vupdate_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampB\x04\xe2A\x01\x03R\n" +
+	"updateTime\x12\x18\n" +
+	"\x04etag\x18\x06 \x01(\tB\x04\xe2A\x01\x01R\x04etag\x12E\n" +
+	"\acreator\x18\a \x01(\tB+\xe2A\x01\x03\xfaA$\n" +
+	"\"accounts.foundations.internal/UserR\acreator:b\xeaA_\n" +
+	"\x1fpm.foundations.internal/Project\x12)workspaces/{workspace}/projects/{project}*\bprojects2\aproject\"\x88\x01\n" +
+	"\x14CreateProjectRequest\x12@\n" +
+	"\x06parent\x18\x02 \x01(\tB(\xe2A\x01\x02\xfaA!\x12\x1fpm.foundations.internal/ProjectR\x06parent\x12.\n" +
+	"\aproject\x18\x01 \x01(\v2\x0e.pm.v1.ProjectB\x04\xe2A\x01\x02R\aproject\"A\n" +
 	"\x15CreateProjectResponse\x12(\n" +
-	"\aproject\x18\x01 \x01(\v2\x0e.pm.v1.ProjectR\aproject\"'\n" +
-	"\x11GetProjectRequest\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\">\n" +
-	"\x12GetProjectResponse\x12(\n" +
 	"\aproject\x18\x01 \x01(\v2\x0e.pm.v1.ProjectR\aproject\"Q\n" +
-	"\x13ListProjectsRequest\x12\x1b\n" +
-	"\tpage_size\x18\x01 \x01(\x05R\bpageSize\x12\x1d\n" +
+	"\x11GetProjectRequest\x12<\n" +
+	"\x04name\x18\x01 \x01(\tB(\xe2A\x01\x02\xfaA!\n" +
+	"\x1fpm.foundations.internal/ProjectR\x04name\">\n" +
+	"\x12GetProjectResponse\x12(\n" +
+	"\aproject\x18\x01 \x01(\v2\x0e.pm.v1.ProjectR\aproject\"\xde\x01\n" +
+	"\x13ListProjectsRequest\x12@\n" +
+	"\x06parent\x18\x03 \x01(\tB(\xe2A\x01\x02\xfaA!\x12\x1fpm.foundations.internal/ProjectR\x06parent\x12!\n" +
+	"\tpage_size\x18\x01 \x01(\x05B\x04\xe2A\x01\x01R\bpageSize\x12#\n" +
 	"\n" +
-	"page_token\x18\x02 \x01(\tR\tpageToken\"j\n" +
+	"page_token\x18\x02 \x01(\tB\x04\xe2A\x01\x01R\tpageToken\x12\x1c\n" +
+	"\x06filter\x18\x04 \x01(\tB\x04\xe2A\x01\x01R\x06filter\x12\x1f\n" +
+	"\border_by\x18\x05 \x01(\tB\x04\xe2A\x01\x01R\aorderBy\"j\n" +
 	"\x14ListProjectsResponse\x12*\n" +
 	"\bprojects\x18\x01 \x03(\v2\x0e.pm.v1.ProjectR\bprojects\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"}\n" +
-	"\x14UpdateProjectRequest\x12(\n" +
-	"\aproject\x18\x01 \x01(\v2\x0e.pm.v1.ProjectR\aproject\x12;\n" +
-	"\vupdate_mask\x18\x02 \x01(\v2\x1a.google.protobuf.FieldMaskR\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\x89\x01\n" +
+	"\x14UpdateProjectRequest\x12.\n" +
+	"\aproject\x18\x01 \x01(\v2\x0e.pm.v1.ProjectB\x04\xe2A\x01\x02R\aproject\x12A\n" +
+	"\vupdate_mask\x18\x02 \x01(\v2\x1a.google.protobuf.FieldMaskB\x04\xe2A\x01\x01R\n" +
 	"updateMask\"A\n" +
 	"\x15UpdateProjectResponse\x12(\n" +
-	"\aproject\x18\x01 \x01(\v2\x0e.pm.v1.ProjectR\aproject\"T\n" +
-	"\x14DeleteProjectRequest\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
-	"\x04etag\x18\x02 \x01(\tR\x04etag\x12\x14\n" +
-	"\x05force\x18\x03 \x01(\bR\x05force\"\x17\n" +
+	"\aproject\x18\x01 \x01(\v2\x0e.pm.v1.ProjectR\aproject\"\x8a\x01\n" +
+	"\x14DeleteProjectRequest\x12<\n" +
+	"\x04name\x18\x01 \x01(\tB(\xe2A\x01\x02\xfaA!\n" +
+	"\x1fpm.foundations.internal/ProjectR\x04name\x12\x18\n" +
+	"\x04etag\x18\x02 \x01(\tB\x04\xe2A\x01\x01R\x04etag\x12\x1a\n" +
+	"\x05force\x18\x03 \x01(\bB\x04\xe2A\x01\x01R\x05force\"\x17\n" +
 	"\x15DeleteProjectResponse2\x8a\x03\n" +
 	"\x0eProjectService\x12J\n" +
 	"\rCreateProject\x12\x1b.pm.v1.CreateProjectRequest\x1a\x1c.pm.v1.CreateProjectResponse\x12F\n" +

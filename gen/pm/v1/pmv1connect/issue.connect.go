@@ -57,8 +57,8 @@ type IssueServiceClient interface {
 	CreateIssue(context.Context, *v1.CreateIssueRequest) (*v1.CreateIssueResponse, error)
 	// GetIssue returns one issue by name.
 	GetIssue(context.Context, *v1.GetIssueRequest) (*v1.GetIssueResponse, error)
-	// ListIssues returns a project's issues in their manual order, one page
-	// at a time.
+	// ListIssues returns a project's issues, one page at a time. By default
+	// they come in the project's manual order.
 	ListIssues(context.Context, *v1.ListIssuesRequest) (*v1.ListIssuesResponse, error)
 	// UpdateIssue changes the fields named in update_mask. If that changes
 	// nothing, it returns the issue as is, with the same etag and update_time.
@@ -193,8 +193,8 @@ type IssueServiceHandler interface {
 	CreateIssue(context.Context, *v1.CreateIssueRequest) (*v1.CreateIssueResponse, error)
 	// GetIssue returns one issue by name.
 	GetIssue(context.Context, *v1.GetIssueRequest) (*v1.GetIssueResponse, error)
-	// ListIssues returns a project's issues in their manual order, one page
-	// at a time.
+	// ListIssues returns a project's issues, one page at a time. By default
+	// they come in the project's manual order.
 	ListIssues(context.Context, *v1.ListIssuesRequest) (*v1.ListIssuesResponse, error)
 	// UpdateIssue changes the fields named in update_mask. If that changes
 	// nothing, it returns the issue as is, with the same etag and update_time.

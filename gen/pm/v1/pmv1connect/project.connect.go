@@ -56,7 +56,7 @@ type ProjectServiceClient interface {
 	CreateProject(context.Context, *v1.CreateProjectRequest) (*v1.CreateProjectResponse, error)
 	// GetProject returns one project by name.
 	GetProject(context.Context, *v1.GetProjectRequest) (*v1.GetProjectResponse, error)
-	// ListProjects returns projects, oldest first, one page at a time.
+	// ListProjects returns a workspace's projects, one page at a time.
 	ListProjects(context.Context, *v1.ListProjectsRequest) (*v1.ListProjectsResponse, error)
 	// UpdateProject changes the fields named in update_mask. If that changes
 	// nothing, it returns the project as is, with the same etag and update_time.
@@ -172,7 +172,7 @@ type ProjectServiceHandler interface {
 	CreateProject(context.Context, *v1.CreateProjectRequest) (*v1.CreateProjectResponse, error)
 	// GetProject returns one project by name.
 	GetProject(context.Context, *v1.GetProjectRequest) (*v1.GetProjectResponse, error)
-	// ListProjects returns projects, oldest first, one page at a time.
+	// ListProjects returns a workspace's projects, one page at a time.
 	ListProjects(context.Context, *v1.ListProjectsRequest) (*v1.ListProjectsResponse, error)
 	// UpdateProject changes the fields named in update_mask. If that changes
 	// nothing, it returns the project as is, with the same etag and update_time.

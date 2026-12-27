@@ -1,0 +1,309 @@
+syntax = "proto3";
+
+package accounts.v1;
+
+import "google/api/field_behavior.proto";
+import "google/api/resource.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+
+// WorkspaceService manages workspaces, which hold an app's data, and who can
+// use them.
+//
+// Members have one of three roles. Viewers can read everything in the
+// workspace. Editors can also change it. Owners can also rename or delete
+// the workspace and manage its members.
+service WorkspaceService {
+  // CreateWorkspace creates a workspace. The server assigns its name, and
+  // the caller becomes its owner.
+  rpc CreateWorkspace(CreateWorkspaceRequest) returns (CreateWorkspaceResponse);
+
+  // GetWorkspace returns one workspace by name. Members only.
+  rpc GetWorkspace(GetWorkspaceRequest) returns (GetWorkspaceResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // ListWorkspaces returns the workspaces the caller is a member of, one
+  // page at a time.
+  rpc ListWorkspaces(ListWorkspacesRequest) returns (ListWorkspacesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // UpdateWorkspace changes the fields named in update_mask. Owners only.
+  // If that changes nothing, it returns the workspace as is, with the same
+  // etag.
+  rpc UpdateWorkspace(UpdateWorkspaceRequest) returns (UpdateWorkspaceResponse);
+
+  // DeleteWorkspace permanently deletes a workspace and its members. Owners
+  // only. It fails if the workspace still holds data, such as projects,
+  // unless force is set.
+  rpc DeleteWorkspace(DeleteWorkspaceRequest) returns (DeleteWorkspaceResponse);
+
+  // CreateMember adds a user to a workspace. Owners only.
+  rpc CreateMember(CreateMemberRequest) returns (CreateMemberResponse);
+
+  // GetMember returns one member by name. Members only.
+  rpc GetMember(GetMemberRequest) returns (GetMemberResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // ListMembers returns a workspace's members, one page at a time. Members
+  // only.
+  rpc ListMembers(ListMembersRequest) returns (ListMembersResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // UpdateMember changes a member's role. Owners only. A workspace's last
+  // owner cannot be demoted. If that changes nothing, it returns the member
+  // as is, with the same etag.
+  rpc UpdateMember(UpdateMemberRequest) returns (UpdateMemberResponse);
+
+  // DeleteMember removes a user from a workspace. Owners can remove anyone,
+  // and members can remove themselves. A workspace's last owner cannot be
+  // removed.
+  rpc DeleteMember(DeleteMemberRequest) returns (DeleteMemberResponse);
+}
+
+// Workspace holds an app's data and controls who can use it.
+message Workspace {
+  option (google.api.resource) = {
+    type: "accounts.foundations.internal/Workspace"
+    pattern: "workspaces/{workspace}"
+    singular: "workspace"
+    plural: "workspaces"
+  };
+
+  // Resource name, in the form "workspaces/{workspace}". Assigned by the
+  // server.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // Human-readable name. At most 200 characters.
+  string display_name = 2 [(google.api.field_behavior) = REQUIRED];
+  // When the workspace was created.
+  google.protobuf.Timestamp create_time = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When the workspace was last changed.
+  google.protobuf.Timestamp update_time = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Changes on every update. Send it back on update or delete to make the
+  // request fail if someone else changed the workspace in the meantime.
+  string etag = 5 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// Member is a user's membership in a workspace.
+message Member {
+  option (google.api.resource) = {
+    type: "accounts.foundations.internal/Member"
+    pattern: "workspaces/{workspace}/members/{member}"
+    singular: "member"
+    plural: "members"
+  };
+
+  // What a member may do. Each role can do everything the roles before it
+  // can.
+  enum Role {
+    // Not set. Invalid.
+    ROLE_UNSPECIFIED = 0;
+    // Reads everything in the workspace.
+    ROLE_VIEWER = 1;
+    // Also creates, changes and deletes the workspace's data.
+    ROLE_EDITOR = 2;
+    // Also renames or deletes the workspace and manages its members.
+    ROLE_OWNER = 3;
+  }
+
+  // Resource name, in the form "workspaces/{workspace}/members/{member}",
+  // where {member} is the user's ID. Set by the server.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // The member, as "users/{user}".
+  string user = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.field_behavior) = IMMUTABLE,
+    (google.api.resource_reference).type = "accounts.foundations.internal/User"
+  ];
+  // What the member may do.
+  Role role = 3 [(google.api.field_behavior) = REQUIRED];
+  // When the member was added.
+  google.protobuf.Timestamp create_time = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When the member was last changed.
+  google.protobuf.Timestamp update_time = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Changes on every update. Send it back on update or delete to make the
+  // request fail if someone else changed the member in the meantime.
+  string etag = 6 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// The request for CreateWorkspace.
+message CreateWorkspaceRequest {
+  // The workspace to create. Only display_name is used.
+  Workspace workspace = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+// The response from CreateWorkspace.
+message CreateWorkspaceResponse {
+  // The created workspace.
+  Workspace workspace = 1;
+}
+
+// The request for GetWorkspace.
+message GetWorkspaceRequest {
+  // Resource name, in the form "workspaces/{workspace}".
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "accounts.foundations.internal/Workspace"
+  ];
+}
+
+// The response from GetWorkspace.
+message GetWorkspaceResponse {
+  // The workspace.
+  Workspace workspace = 1;
+}
+
+// The request for ListWorkspaces.
+message ListWorkspacesRequest {
+  // Maximum number of workspaces to return. 0 means the default (50);
+  // values above 1,000 are treated as 1,000.
+  int32 page_size = 1 [(google.api.field_behavior) = OPTIONAL];
+  // next_page_token from a previous response, to fetch the following page.
+  string page_token = 2 [(google.api.field_behavior) = OPTIONAL];
+  // Only return workspaces that match, in AIP-160 syntax, such as
+  // `display_name = "Home"`. Fields: display_name, create_time and
+  // update_time.
+  string filter = 3 [(google.api.field_behavior) = OPTIONAL];
+  // Sort order: a comma-separated list of fields, each optionally followed
+  // by " desc". Fields: name, display_name, create_time and update_time.
+  // Default: "name", which is oldest first.
+  string order_by = 4 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// The response from ListWorkspaces.
+message ListWorkspacesResponse {
+  // The workspaces, in the requested order.
+  repeated Workspace workspaces = 1;
+  // Pass as page_token to fetch the next page. Empty on the last page.
+  string next_page_token = 2;
+}
+
+// The request for UpdateWorkspace.
+message UpdateWorkspaceRequest {
+  // The workspace to update, identified by name. Set etag to guard against
+  // overwriting someone else's change.
+  Workspace workspace = 1 [(google.api.field_behavior) = REQUIRED];
+  // Fields to update: "display_name", or "*". When empty, every non-empty
+  // updatable field in workspace is updated.
+  google.protobuf.FieldMask update_mask = 2 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// The response from UpdateWorkspace.
+message UpdateWorkspaceResponse {
+  // The updated workspace.
+  Workspace workspace = 1;
+}
+
+// The request for DeleteWorkspace.
+message DeleteWorkspaceRequest {
+  // Resource name, in the form "workspaces/{workspace}".
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "accounts.foundations.internal/Workspace"
+  ];
+  // When set, the delete fails if the workspace's etag no longer matches.
+  string etag = 2 [(google.api.field_behavior) = OPTIONAL];
+  // Also delete everything the workspace holds. Without it, deleting a
+  // workspace that holds data fails.
+  bool force = 3 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// The response from DeleteWorkspace. It is empty, leaving room to add fields later.
+message DeleteWorkspaceResponse {}
+
+// The request for CreateMember.
+message CreateMemberRequest {
+  // The workspace to add the member to, in the form
+  // "workspaces/{workspace}".
+  string parent = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).child_type = "accounts.foundations.internal/Member"
+  ];
+  // The member to add. Only user and role are used.
+  Member member = 2 [(google.api.field_behavior) = REQUIRED];
+}
+
+// The response from CreateMember.
+message CreateMemberResponse {
+  // The created member.
+  Member member = 1;
+}
+
+// The request for GetMember.
+message GetMemberRequest {
+  // Resource name, in the form "workspaces/{workspace}/members/{member}".
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "accounts.foundations.internal/Member"
+  ];
+}
+
+// The response from GetMember.
+message GetMemberResponse {
+  // The member.
+  Member member = 1;
+}
+
+// The request for ListMembers.
+message ListMembersRequest {
+  // The workspace whose members to list, in the form
+  // "workspaces/{workspace}".
+  string parent = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).child_type = "accounts.foundations.internal/Member"
+  ];
+  // Maximum number of members to return. 0 means the default (50); values
+  // above 1,000 are treated as 1,000.
+  int32 page_size = 2 [(google.api.field_behavior) = OPTIONAL];
+  // next_page_token from a previous response, to fetch the following page.
+  string page_token = 3 [(google.api.field_behavior) = OPTIONAL];
+  // Only return members that match, in AIP-160 syntax, such as
+  // `role = ROLE_OWNER`. Fields: user ("users/me" names the caller), role,
+  // create_time and update_time.
+  string filter = 4 [(google.api.field_behavior) = OPTIONAL];
+  // Sort order: a comma-separated list of fields, each optionally followed
+  // by " desc". Fields: name, role, create_time and update_time. Default:
+  // "name".
+  string order_by = 5 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// The response from ListMembers.
+message ListMembersResponse {
+  // The members, in the requested order.
+  repeated Member members = 1;
+  // Pass as page_token to fetch the next page. Empty on the last page.
+  string next_page_token = 2;
+}
+
+// The request for UpdateMember.
+message UpdateMemberRequest {
+  // The member to update, identified by name. Set etag to guard against
+  // overwriting someone else's change.
+  Member member = 1 [(google.api.field_behavior) = REQUIRED];
+  // Fields to update: "role", or "*". When empty, every non-empty updatable
+  // field in member is updated.
+  google.protobuf.FieldMask update_mask = 2 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// The response from UpdateMember.
+message UpdateMemberResponse {
+  // The updated member.
+  Member member = 1;
+}
+
+// The request for DeleteMember.
+message DeleteMemberRequest {
+  // Resource name, in the form "workspaces/{workspace}/members/{member}".
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "accounts.foundations.internal/Member"
+  ];
+  // When set, the delete fails if the member's etag no longer matches.
+  string etag = 2 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// The response from DeleteMember. It is empty, leaving room to add fields later.
+message DeleteMemberResponse {}
