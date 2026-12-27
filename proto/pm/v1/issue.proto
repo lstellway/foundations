@@ -7,6 +7,7 @@ import "google/api/field_behavior.proto";
 import "google/api/resource.proto";
 import "google/protobuf/field_mask.proto";
 import "google/protobuf/timestamp.proto";
+import "validate/v1/validate.proto";
 
 // IssueService manages issues: units of work inside a project, kept in an
 // order that people set by hand.
@@ -117,7 +118,10 @@ message Issue {
   // google.type.Date, so that it reads the same in JSON as everywhere else.
   // (-- api-linter: core::0142::time-field-type=disabled
   //     aip.dev/not-precedent: A calendar date, not a moment in time. --)
-  string due_date = 6 [(google.api.field_behavior) = OPTIONAL];
+  string due_date = 6 [
+    (google.api.field_behavior) = OPTIONAL,
+    (buf.validate.field).string.(validate.v1.date) = true
+  ];
   // Tags.
   repeated string labels = 7 [
     (google.api.field_behavior) = OPTIONAL,

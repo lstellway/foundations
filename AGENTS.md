@@ -83,10 +83,17 @@ separately.
   in Go and not in its comment. Put them on resource messages, never on
   requests: an Update request holds only the changed fields. The service
   checks the resource it is about to save with `validation.Check`, after
-  filling defaults or merging the update. Rules a proto can't state (a real
-  calendar date, a time in the future) stay in the service, after that call.
-  For a rule with no built-in, write a CEL rule with a `message` such as
-  "must not be blank"; agents see that message in the tool schema.
+  filling defaults or merging the update. Rules that need the clock or
+  other records (a time in the future, a unique name) stay in the service,
+  after that call. For a rule with no built-in, write a CEL rule with a
+  `message` such as "must not be blank"; agents see that message in the
+  tool schema. A rule that fits more than one field goes in
+  `proto/validate/v1` as a predefined rule, such as
+  `(buf.validate.field).string.(validate.v1.date) = true`. A CEL expression
+  must return false for bad input, never fail: a failed conversion
+  (`int()`, `timestamp()`) becomes an internal error, not
+  `invalid_argument`. Guard it, as the date rule does with a pattern before
+  `int()`.
 - `buf.yaml` pins protovalidate's protos to the commit that
   `buf.build/go/protovalidate`'s generated code was built from. Update the
   two together.

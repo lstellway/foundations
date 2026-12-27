@@ -156,8 +156,13 @@ func TestCreateIssueValidation(t *testing.T) {
 		{"long description", p, issue(func(i *pmv1.Issue) { i.Description = strings.Repeat("x", 50_001) }), errs.InvalidArgument, "issue.description: must be at most 50000 characters"},
 		{"unknown status", p, issue(func(i *pmv1.Issue) { i.Status = 99 }), errs.InvalidArgument, "issue.status: value must be one of the defined enum values"},
 		{"unknown priority", p, issue(func(i *pmv1.Issue) { i.Priority = 99 }), errs.InvalidArgument, "issue.priority: value must be one of the defined enum values"},
-		{"impossible date", p, issue(func(i *pmv1.Issue) { i.DueDate = "2026-02-30" }), errs.InvalidArgument, "issue.due_date must be a date like \"2026-12-31\", got \"2026-02-30\""},
+		{"impossible date", p, issue(func(i *pmv1.Issue) { i.DueDate = "2026-02-30" }), errs.InvalidArgument, "issue.due_date: must be a date like \"2026-12-31\""},
 		{"not a date", p, issue(func(i *pmv1.Issue) { i.DueDate = "tomorrow" }), errs.InvalidArgument, ""},
+		{"unpadded date", p, issue(func(i *pmv1.Issue) { i.DueDate = "2026-1-01" }), errs.InvalidArgument, ""},
+		{"no month 13", p, issue(func(i *pmv1.Issue) { i.DueDate = "2026-13-01" }), errs.InvalidArgument, ""},
+		{"no April 31", p, issue(func(i *pmv1.Issue) { i.DueDate = "2026-04-31" }), errs.InvalidArgument, ""},
+		{"not a leap year", p, issue(func(i *pmv1.Issue) { i.DueDate = "2026-02-29" }), errs.InvalidArgument, ""},
+		{"century not a leap year", p, issue(func(i *pmv1.Issue) { i.DueDate = "1900-02-29" }), errs.InvalidArgument, ""},
 		{"empty label", p, issue(func(i *pmv1.Issue) { i.Labels = []string{""} }), errs.InvalidArgument, "issue.labels[0]: must not be empty or start or end with spaces"},
 		{"padded label", p, issue(func(i *pmv1.Issue) { i.Labels = []string{" bug"} }), errs.InvalidArgument, "issue.labels[0]: must not be empty or start or end with spaces"},
 		{"long label", p, issue(func(i *pmv1.Issue) { i.Labels = []string{strings.Repeat("x", 51)} }), errs.InvalidArgument, "issue.labels[0]: must be at most 50 characters"},
@@ -177,6 +182,16 @@ func TestCreateIssueValidation(t *testing.T) {
 	// Failed creates do not use up numbers.
 	if got := createIssue(t, s, p, &pmv1.Issue{Title: "ok"}).GetName(); got != p+"/issues/1" {
 		t.Errorf("name = %q, want number 1", got)
+	}
+}
+
+func TestDueDates(t *testing.T) {
+	projects, s := newServices(t)
+	p := create(t, projects, "P").GetName()
+	for _, d := range []string{"", "2026-01-31", "2026-04-30", "2026-12-31", "2024-02-29", "2000-02-29"} {
+		if got := createIssue(t, s, p, &pmv1.Issue{Title: "ok", DueDate: d}).GetDueDate(); got != d {
+			t.Errorf("due_date = %q, want %q", got, d)
+		}
 	}
 }
 

@@ -1,0 +1,30 @@
+// (-- api-linter: core::0191::proto-version=disabled
+//     aip.dev/not-precedent: proto3 can only extend option messages, not
+//     protovalidate's rule messages. This file holds rules, not an API. --)
+syntax = "proto2";
+
+package validate.v1;
+
+import "buf/validate/validate.proto";
+
+// Validation rules of our own, for any API to use alongside protovalidate's
+// built-in ones, such as
+// `string due_date = 6 [(buf.validate.field).string.(validate.v1.date) = true];`.
+//
+// Extension numbers 50000 to 99999 are for use within one organization; each
+// new rule takes the next one.
+extend buf.validate.StringRules {
+  // The value is empty or a real calendar date as "YYYY-MM-DD": the format,
+  // then the day against the length of the month, with February's in leap
+  // years.
+  optional bool date = 50000 [(buf.validate.predefined).cel = {
+    id: "string.date"
+    message: 'must be a date like "2026-12-31"'
+    expression:
+      "!rule || this == '' || this.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')"
+      " && int(this.substring(8, 10)) <= ("
+      "  this.substring(5, 7) == '02'"
+      "    ? (int(this.substring(0, 4)) % 4 == 0 && (int(this.substring(0, 4)) % 100 != 0 || int(this.substring(0, 4)) % 400 == 0) ? 29 : 28)"
+      "    : this.substring(5, 7) in ['04', '06', '09', '11'] ? 30 : 31)"
+  }];
+}

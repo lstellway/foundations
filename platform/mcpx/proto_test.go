@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoregistry"
 	"google.golang.org/protobuf/types/descriptorpb"
 
+	validatev1 "github.com/lstellway/foundations/gen/validate/v1"
 	"github.com/lstellway/foundations/platform/protodoc"
 )
 
@@ -63,6 +64,14 @@ var testFile = func() protoreflect.FileDescriptor {
 			Items: validate.FieldRules_builder{Enum: validate.EnumRules_builder{DefinedOnly: proto.Bool(true)}.Build()}.Build(),
 		}.Build(),
 	}.Build())
+	// Predefined rules: one set, one turned off.
+	date := func(on bool) *validate.FieldRules {
+		r := &validate.StringRules{}
+		proto.SetExtension(r, validatev1.E_Date, on)
+		return validate.FieldRules_builder{String: r}.Build()
+	}
+	due := withRules(field("due", 10, annotations.FieldBehavior_OPTIONAL), date(true))
+	start := withRules(field("start", 11, annotations.FieldBehavior_OPTIONAL), date(false))
 	colors.Label = descriptorpb.FieldDescriptorProto_LABEL_REPEATED.Enum()
 	colors.Type = descriptorpb.FieldDescriptorProto_TYPE_ENUM.Enum()
 	colors.TypeName = proto.String(".mcpx.test.Color")
@@ -106,6 +115,8 @@ var testFile = func() protoreflect.FileDescriptor {
 				email,
 				tags,
 				colors,
+				due,
+				start,
 			},
 			OneofDecl: []*descriptorpb.OneofDescriptorProto{{Name: proto.String("position")}},
 		}},
@@ -170,6 +181,8 @@ func TestMessageSchemaRules(t *testing.T) {
 		},
 		// Rules without a schema keyword keep the type's description.
 		"colors": Schema{"type": "array", "items": enum},
+		"due":    Schema{"type": "string", "description": `Must be a date like "2026-12-31".`},
+		"start":  Schema{"type": "string"},
 	}
 	for field, w := range want {
 		if diff := cmp.Diff(w, props[field]); diff != "" {

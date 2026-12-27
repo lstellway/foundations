@@ -5,8 +5,8 @@
 // Rules go on resource messages (Issue, User), not on requests: an Update
 // request carries only the fields being changed, so the service checks the
 // resource it is about to save, after filling defaults or merging the
-// update. Rules that a proto can't state (a real calendar date, a time in
-// the future, anything that needs storage) stay in the service.
+// update. Rules that need the clock or storage (a time in the future, a
+// unique name) stay in the service.
 package validation
 
 import (

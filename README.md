@@ -39,6 +39,7 @@ The rules that keep them separate:
 ```
 proto/pm/v1/                 pm's API definition (buf)
 proto/accounts/v1/           the accounts API every app serves
+proto/validate/v1/           validation rules of our own, such as a calendar date
 gen/                         generated Go code, committed; run `make generate`
 platform/                    shared by all apps
   accounts/                  users, workspaces, API keys and access, as an API layer

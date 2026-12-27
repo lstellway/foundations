@@ -56,10 +56,23 @@ func applyValueRules(s Schema, rules *validate.FieldRules) []string {
 	return celDocs(rules)
 }
 
-// celDocs returns the messages of rules' custom rules, as sentences.
+// celDocs returns the messages of rules' custom rules, as sentences: those
+// written on the field, then those of predefined rules it sets, such as
+// `(buf.validate.field).string.(validate.v1.date) = true`.
 func celDocs(rules *validate.FieldRules) []string {
+	cel := rules.GetCel()
+	m := rules.ProtoReflect()
+	if typed := m.WhichOneof(m.Descriptor().Oneofs().ByName("type")); typed != nil {
+		m.Get(typed).Message().Range(func(fd protoreflect.FieldDescriptor, v protoreflect.Value) bool {
+			if fd.IsExtension() && (fd.Kind() != protoreflect.BoolKind || v.Bool()) {
+				pre, _ := proto.GetExtension(fd.Options(), validate.E_Predefined).(*validate.PredefinedRules)
+				cel = append(cel, pre.GetCel()...)
+			}
+			return true
+		})
+	}
 	var docs []string
-	for _, r := range rules.GetCel() {
+	for _, r := range cel {
 		msg := r.GetMessage()
 		if msg == "" {
 			continue // The expression builds its message; nothing fixed to say.

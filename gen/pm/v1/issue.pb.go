@@ -8,6 +8,7 @@ package pmv1
 
 import (
 	_ "buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go/buf/validate"
+	_ "github.com/lstellway/foundations/gen/validate/v1"
 	_ "google.golang.org/genproto/googleapis/api/annotations"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
@@ -1013,15 +1014,15 @@ var File_pm_v1_issue_proto protoreflect.FileDescriptor
 
 const file_pm_v1_issue_proto_rawDesc = "" +
 	"\n" +
-	"\x11pm/v1/issue.proto\x12\x05pm.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x19google/api/resource.proto\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xc1\b\n" +
+	"\x11pm/v1/issue.proto\x12\x05pm.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x19google/api/resource.proto\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1avalidate/v1/validate.proto\"\xca\b\n" +
 	"\x05Issue\x12\x18\n" +
 	"\x04name\x18\x01 \x01(\tB\x04\xe2A\x01\bR\x04name\x12Y\n" +
 	"\x05title\x18\x02 \x01(\tBC\xe2A\x01\x02\xbaH<\xba\x011\n" +
 	"\tnot_blank\x12\x11must not be blank\x1a\x11this.trim() != ''\xc8\x01\x01r\x03\x18\xf4\x03R\x05title\x12/\n" +
 	"\vdescription\x18\x03 \x01(\tB\r\xe2A\x01\x01\xbaH\x06r\x04\x18І\x03R\vdescription\x12<\n" +
 	"\x06status\x18\x04 \x01(\x0e2\x13.pm.v1.Issue.StatusB\x0f\xe2A\x01\x01\xbaH\b\xc8\x01\x01\x82\x01\x02\x10\x01R\x06status\x12?\n" +
-	"\bpriority\x18\x05 \x01(\x0e2\x15.pm.v1.Issue.PriorityB\f\xe2A\x01\x01\xbaH\x05\x82\x01\x02\x10\x01R\bpriority\x12\x1f\n" +
-	"\bdue_date\x18\x06 \x01(\tB\x04\xe2A\x01\x01R\adueDate\x12\x88\x01\n" +
+	"\bpriority\x18\x05 \x01(\x0e2\x15.pm.v1.Issue.PriorityB\f\xe2A\x01\x01\xbaH\x05\x82\x01\x02\x10\x01R\bpriority\x12(\n" +
+	"\bdue_date\x18\x06 \x01(\tB\r\xe2A\x01\x01\xbaH\x06r\x04\x80\xb5\x18\x01R\adueDate\x12\x88\x01\n" +
 	"\x06labels\x18\a \x03(\tBp\xe2A\x01\x01\xbaHi\x92\x01f\x10\x14\x18\x01\"`\xba\x01Y\n" +
 	"\x05label\x12-must not be empty or start or end with spaces\x1a!this != '' && this.trim() == thisr\x02\x182R\x06labels\x12\x18\n" +
 	"\x04rank\x18\b \x01(\tB\x04\xe2A\x01\x03R\x04rank\x12A\n" +

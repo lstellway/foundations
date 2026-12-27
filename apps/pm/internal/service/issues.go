@@ -61,7 +61,7 @@ func (s *Issues) CreateIssue(ctx context.Context, req *pmv1.CreateIssueRequest) 
 		Etag:        newEtag(),
 		Creator:     caller.User,
 	}
-	if err := validateIssue(issue); err != nil {
+	if err := validation.Check("issue", issue); err != nil {
 		return nil, err
 	}
 
@@ -166,7 +166,7 @@ func (s *Issues) UpdateIssue(ctx context.Context, req *pmv1.UpdateIssueRequest) 
 			updated = issue // Nothing changed: keep the etag so others' stay valid.
 			return nil
 		}
-		if err := validateIssue(issue); err != nil {
+		if err := validation.Check("issue", issue); err != nil {
 			return err
 		}
 		if err := s.save(ctx, issue); err != nil {
@@ -316,18 +316,4 @@ func getIssue(ctx context.Context, store storage.Store, name string) (*pmv1.Issu
 		return nil, fmt.Errorf("get issue: %w", err)
 	}
 	return issue, nil
-}
-
-// validateIssue checks an issue about to be saved: the rules in its proto,
-// and that due_date is a real date, which a proto rule can't say.
-func validateIssue(i *pmv1.Issue) error {
-	if err := validation.Check("issue", i); err != nil {
-		return err
-	}
-	if d := i.GetDueDate(); d != "" {
-		if _, err := time.Parse(time.DateOnly, d); err != nil {
-			return errs.New(errs.InvalidArgument, `issue.due_date must be a date like "2026-12-31", got %q`, d)
-		}
-	}
-	return nil
 }
