@@ -78,6 +78,18 @@ separately.
   `IMMUTABLE` and `etag`. Each module's `TestUpdatableFields` pins the
   result, so a proto edit cannot open a field to updates unnoticed. Rules
   narrower than that (who may change which field) stay in the service.
+- Write a resource's limits (required, lengths, counts, formats, enums
+  restricted to defined values) as protovalidate rules on its fields, not
+  in Go and not in its comment. Put them on resource messages, never on
+  requests: an Update request holds only the changed fields. The service
+  checks the resource it is about to save with `validation.Check`, after
+  filling defaults or merging the update. Rules a proto can't state (a real
+  calendar date, a time in the future) stay in the service, after that call.
+  For a rule with no built-in, write a CEL rule with a `message` such as
+  "must not be blank"; agents see that message in the tool schema.
+- `buf.yaml` pins protovalidate's protos to the commit that
+  `buf.build/go/protovalidate`'s generated code was built from. Update the
+  two together.
 - Mark read-only methods `option idempotency_level = NO_SIDE_EFFECTS;`. This
   lets them be called with HTTP GET, and is what the access tests use to
   decide whether a method reads or writes.
@@ -140,9 +152,11 @@ change who can reach what (users, members, API keys) stay off MCP.
 - Input and output schemas come from the request and response messages. Each
   field is described by its proto comment (generated into `gen/` by
   `platform/protodoc`), enum values by theirs, and `OUTPUT_ONLY` fields are
-  marked read-only. So write field docs in the proto, where every client
-  sees them, and keep the tool description to what fields can't say:
-  an example call, which fields are required, and which other tools to use.
+  marked read-only. Validation rules become `maxLength`, `maxItems`,
+  `uniqueItems` and `format`, and CEL rules' messages join the description.
+  So write field docs in the proto, where every client sees them, and keep
+  the tool description to what fields can't say: an example call, which
+  fields are required, and which other tools to use.
 - Hints come from the RPC: read-only for `NO_SIDE_EFFECTS`, destructive for
   every other method except `Create...`. Don't set them by hand.
 

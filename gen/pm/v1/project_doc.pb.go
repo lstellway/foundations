@@ -11,8 +11,8 @@ func init() {
 	protodoc.Register(map[string]string{
 		"pm.v1.Project":                              "Project is a container for work, inside a workspace.",
 		"pm.v1.Project.name":                         "Resource name, in the form \"workspaces/{workspace}/projects/{project}\". Assigned by the server.",
-		"pm.v1.Project.display_name":                 "Human-readable name. At most 200 characters.",
-		"pm.v1.Project.description":                  "Longer description. At most 10,000 characters.",
+		"pm.v1.Project.display_name":                 "Human-readable name.",
+		"pm.v1.Project.description":                  "Longer description.",
 		"pm.v1.Project.create_time":                  "When the project was created.",
 		"pm.v1.Project.update_time":                  "When the project was last changed.",
 		"pm.v1.Project.etag":                         "Changes on every update. Send it back on update or delete to make the request fail if someone else changed the project in the meantime.",

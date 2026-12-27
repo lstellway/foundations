@@ -11,7 +11,7 @@ func init() {
 	protodoc.Register(map[string]string{
 		"accounts.v1.Workspace":                              "Workspace holds an app's data and controls who can use it.",
 		"accounts.v1.Workspace.name":                         "Resource name, in the form \"workspaces/{workspace}\". Assigned by the server.",
-		"accounts.v1.Workspace.display_name":                 "Human-readable name. At most 200 characters.",
+		"accounts.v1.Workspace.display_name":                 "Human-readable name.",
 		"accounts.v1.Workspace.create_time":                  "When the workspace was created.",
 		"accounts.v1.Workspace.update_time":                  "When the workspace was last changed.",
 		"accounts.v1.Workspace.etag":                         "Changes on every update. Send it back on update or delete to make the request fail if someone else changed the workspace in the meantime.",

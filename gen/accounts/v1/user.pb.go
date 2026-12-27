@@ -7,6 +7,7 @@
 package accountsv1
 
 import (
+	_ "buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go/buf/validate"
 	_ "google.golang.org/genproto/googleapis/api/annotations"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
@@ -82,7 +83,7 @@ type User struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Resource name, in the form "users/{user}". Assigned by the server.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	// The name shown to other people. At most 200 characters.
+	// The name shown to other people.
 	DisplayName string `protobuf:"bytes,2,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
 	// Email address. Unique, and stored in lower case. Shown only to the
 	// user and to admins.
@@ -815,11 +816,13 @@ var File_accounts_v1_user_proto protoreflect.FileDescriptor
 
 const file_accounts_v1_user_proto_rawDesc = "" +
 	"\n" +
-	"\x16accounts/v1/user.proto\x12\vaccounts.v1\x1a\x1fgoogle/api/field_behavior.proto\x1a\x19google/api/resource.proto\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xe0\x03\n" +
+	"\x16accounts/v1/user.proto\x12\vaccounts.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x19google/api/resource.proto\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xac\x04\n" +
 	"\x04User\x12\x18\n" +
-	"\x04name\x18\x01 \x01(\tB\x04\xe2A\x01\bR\x04name\x12'\n" +
-	"\fdisplay_name\x18\x02 \x01(\tB\x04\xe2A\x01\x02R\vdisplayName\x12\x1a\n" +
-	"\x05email\x18\x03 \x01(\tB\x04\xe2A\x01\x02R\x05email\x12\x1a\n" +
+	"\x04name\x18\x01 \x01(\tB\x04\xe2A\x01\bR\x04name\x12f\n" +
+	"\fdisplay_name\x18\x02 \x01(\tBC\xe2A\x01\x02\xbaH<\xba\x011\n" +
+	"\tnot_blank\x12\x11must not be blank\x1a\x11this.trim() != ''\xc8\x01\x01r\x03\x18\xc8\x01R\vdisplayName\x12'\n" +
+	"\x05email\x18\x03 \x01(\tB\x11\xe2A\x01\x02\xbaH\n" +
+	"\xc8\x01\x01r\x05\x18\xfe\x01`\x01R\x05email\x12\x1a\n" +
 	"\x05admin\x18\x04 \x01(\bB\x04\xe2A\x01\x01R\x05admin\x123\n" +
 	"\x05state\x18\x05 \x01(\x0e2\x17.accounts.v1.User.StateB\x04\xe2A\x01\x03R\x05state\x12A\n" +
 	"\vcreate_time\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampB\x04\xe2A\x01\x03R\n" +

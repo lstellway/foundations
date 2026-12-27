@@ -53,6 +53,7 @@ platform/                    shared by all apps
   apitest/                   checks that tests cover every RPC in the protos
   rank/                      sort keys for lists people order by hand
   resname/                   resource name parsing
+  validation/                checks resources against the rules in their protos
   sqlitedb/  memdb/          the database an app's storage modules share
   connectx/                  Connect adapter (gRPC, gRPC-Web, HTTP/JSON)
   mcpx/                      MCP adapter: API methods as MCP tools
@@ -167,6 +168,11 @@ These follow [Google's API design guides](https://google.aip.dev):
 - `Update` takes an `update_mask` naming the fields to change. Without one,
   it changes the fields you set. Fields marked `OUTPUT_ONLY`, `IMMUTABLE` or
   `IDENTIFIER` in the proto can't be updated.
+- Limits on what a field may hold (lengths, counts, formats) are
+  [protovalidate](https://protovalidate.com) rules in the proto, such as
+  `(buf.validate.field).string.max_len = 200`. A request that breaks one
+  fails with `invalid_argument`, naming the field: `issue.title: must be at
+  most 500 characters`.
 - Without permission, a request fails with `permission_denied`, whether or not
   the resource exists. `not_found` means you have access and it doesn't exist.
 - Every resource has an `etag`. Send it back on update or delete to fail with

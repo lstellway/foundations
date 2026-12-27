@@ -3,6 +3,7 @@ package mcpx
 import (
 	"testing"
 
+	"buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go/buf/validate"
 	"github.com/google/go-cmp/cmp"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"google.golang.org/genproto/googleapis/api/annotations"
@@ -15,8 +16,8 @@ import (
 	"github.com/lstellway/foundations/platform/protodoc"
 )
 
-// testFile is an API with comments, field behaviors, an enum, a oneof and
-// methods of each kind, built at run time.
+// testFile is an API with comments, field behaviors, validation rules, an
+// enum, a oneof and methods of each kind, built at run time.
 var testFile = func() protoreflect.FileDescriptor {
 	str := descriptorpb.FieldDescriptorProto_TYPE_STRING.Enum()
 	field := func(name string, number int32, behavior annotations.FieldBehavior) *descriptorpb.FieldDescriptorProto {
@@ -31,6 +32,40 @@ var testFile = func() protoreflect.FileDescriptor {
 		f.OneofIndex = proto.Int32(0)
 		return f
 	}
+	withRules := func(f *descriptorpb.FieldDescriptorProto, rules *validate.FieldRules) *descriptorpb.FieldDescriptorProto {
+		proto.SetExtension(f.Options, validate.E_Field, rules)
+		return f
+	}
+	notBlank := validate.Rule_builder{
+		Id: proto.String("not_blank"), Message: proto.String("must not be blank"), Expression: proto.String("this.trim() != ''"),
+	}.Build()
+	title := withRules(field("title", 1, annotations.FieldBehavior_REQUIRED), validate.FieldRules_builder{
+		Required: proto.Bool(true),
+		String:   validate.StringRules_builder{MinLen: proto.Uint64(2), MaxLen: proto.Uint64(50)}.Build(),
+		Cel:      []*validate.Rule{notBlank},
+	}.Build())
+	email := withRules(field("email", 7, annotations.FieldBehavior_OPTIONAL), validate.FieldRules_builder{
+		String: validate.StringRules_builder{Email: proto.Bool(true)}.Build(),
+	}.Build())
+	tags := withRules(field("tags", 8, annotations.FieldBehavior_OPTIONAL), validate.FieldRules_builder{
+		Repeated: validate.RepeatedRules_builder{
+			MaxItems: proto.Uint64(3),
+			Unique:   proto.Bool(true),
+			Items: validate.FieldRules_builder{
+				String: validate.StringRules_builder{MaxLen: proto.Uint64(10)}.Build(),
+				Cel:    []*validate.Rule{notBlank},
+			}.Build(),
+		}.Build(),
+	}.Build())
+	tags.Label = descriptorpb.FieldDescriptorProto_LABEL_REPEATED.Enum()
+	colors := withRules(field("colors", 9, annotations.FieldBehavior_OPTIONAL), validate.FieldRules_builder{
+		Repeated: validate.RepeatedRules_builder{
+			Items: validate.FieldRules_builder{Enum: validate.EnumRules_builder{DefinedOnly: proto.Bool(true)}.Build()}.Build(),
+		}.Build(),
+	}.Build())
+	colors.Label = descriptorpb.FieldDescriptorProto_LABEL_REPEATED.Enum()
+	colors.Type = descriptorpb.FieldDescriptorProto_TYPE_ENUM.Enum()
+	colors.TypeName = proto.String(".mcpx.test.Color")
 	color := field("color", 6, annotations.FieldBehavior_OPTIONAL)
 	color.Type = descriptorpb.FieldDescriptorProto_TYPE_ENUM.Enum()
 	color.TypeName = proto.String(".mcpx.test.Color")
@@ -51,7 +86,7 @@ var testFile = func() protoreflect.FileDescriptor {
 		Name:       proto.String("mcpx_test.proto"),
 		Package:    proto.String("mcpx.test"),
 		Syntax:     proto.String("proto3"),
-		Dependency: []string{"google/api/field_behavior.proto"},
+		Dependency: []string{"google/api/field_behavior.proto", "buf/validate/validate.proto"},
 		EnumType: []*descriptorpb.EnumDescriptorProto{{
 			Name: proto.String("Color"),
 			Value: []*descriptorpb.EnumValueDescriptorProto{
@@ -62,12 +97,15 @@ var testFile = func() protoreflect.FileDescriptor {
 		MessageType: []*descriptorpb.DescriptorProto{{
 			Name: proto.String("Thing"),
 			Field: []*descriptorpb.FieldDescriptorProto{
-				field("title", 1, annotations.FieldBehavior_REQUIRED),
+				title,
 				field("state", 2, annotations.FieldBehavior_OUTPUT_ONLY),
 				field("bare", 3, annotations.FieldBehavior_OPTIONAL),
 				inOneof(field("before", 4, annotations.FieldBehavior_OPTIONAL)),
 				inOneof(field("after", 5, annotations.FieldBehavior_OPTIONAL)),
 				color,
+				email,
+				tags,
+				colors,
 			},
 			OneofDecl: []*descriptorpb.OneofDescriptorProto{{Name: proto.String("position")}},
 		}},
@@ -101,7 +139,7 @@ func TestMessageSchemaDocs(t *testing.T) {
 		field, description string
 		readOnly           bool
 	}{
-		{"title", "Short summary.", false},
+		{"title", "Short summary.\n\nMust not be blank.", false},
 		{"state", "Set by the server.", true},
 		{"bare", "", false},
 		{"before", "Put it before this.\n\nCannot be set together with after.", false},
@@ -115,6 +153,27 @@ func TestMessageSchemaDocs(t *testing.T) {
 		}
 		if got, _ := s["readOnly"].(bool); got != tt.readOnly {
 			t.Errorf("%s readOnly = %v, want %v", tt.field, got, tt.readOnly)
+		}
+	}
+}
+
+func TestMessageSchemaRules(t *testing.T) {
+	props := MessageSchema(testFile.Messages().ByName("Thing"))["properties"].(Schema)
+	enum := enumSchema(testFile.Enums().ByName("Color"))
+	want := Schema{
+		// No minLength: an Update request may leave title out.
+		"title": Schema{"type": "string", "maxLength": uint64(50), "description": "Short summary.\n\nMust not be blank."},
+		"email": Schema{"type": "string", "format": "email"},
+		"tags": Schema{
+			"type": "array", "maxItems": uint64(3), "uniqueItems": true,
+			"items": Schema{"type": "string", "maxLength": uint64(10), "description": "Must not be blank."},
+		},
+		// Rules without a schema keyword keep the type's description.
+		"colors": Schema{"type": "array", "items": enum},
+	}
+	for field, w := range want {
+		if diff := cmp.Diff(w, props[field]); diff != "" {
+			t.Errorf("%s (-want +got):\n%s", field, diff)
 		}
 	}
 }

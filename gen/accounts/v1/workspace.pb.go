@@ -7,6 +7,7 @@
 package accountsv1
 
 import (
+	_ "buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go/buf/validate"
 	_ "google.golang.org/genproto/googleapis/api/annotations"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
@@ -88,7 +89,7 @@ type Workspace struct {
 	// Resource name, in the form "workspaces/{workspace}". Assigned by the
 	// server.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	// Human-readable name. At most 200 characters.
+	// Human-readable name.
 	DisplayName string `protobuf:"bytes,2,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
 	// When the workspace was created.
 	CreateTime *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`
@@ -1317,22 +1318,23 @@ var File_accounts_v1_workspace_proto protoreflect.FileDescriptor
 
 const file_accounts_v1_workspace_proto_rawDesc = "" +
 	"\n" +
-	"\x1baccounts/v1/workspace.proto\x12\vaccounts.v1\x1a\x1fgoogle/api/field_behavior.proto\x1a\x19google/api/resource.proto\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xcb\x02\n" +
+	"\x1baccounts/v1/workspace.proto\x12\vaccounts.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x19google/api/resource.proto\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x8a\x03\n" +
 	"\tWorkspace\x12\x18\n" +
-	"\x04name\x18\x01 \x01(\tB\x04\xe2A\x01\bR\x04name\x12'\n" +
-	"\fdisplay_name\x18\x02 \x01(\tB\x04\xe2A\x01\x02R\vdisplayName\x12A\n" +
+	"\x04name\x18\x01 \x01(\tB\x04\xe2A\x01\bR\x04name\x12f\n" +
+	"\fdisplay_name\x18\x02 \x01(\tBC\xe2A\x01\x02\xbaH<\xba\x011\n" +
+	"\tnot_blank\x12\x11must not be blank\x1a\x11this.trim() != ''\xc8\x01\x01r\x03\x18\xc8\x01R\vdisplayName\x12A\n" +
 	"\vcreate_time\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampB\x04\xe2A\x01\x03R\n" +
 	"createTime\x12A\n" +
 	"\vupdate_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampB\x04\xe2A\x01\x03R\n" +
 	"updateTime\x12\x18\n" +
 	"\x04etag\x18\x05 \x01(\tB\x04\xe2A\x01\x01R\x04etag:[\xeaAX\n" +
 	"'accounts.foundations.internal/Workspace\x12\x16workspaces/{workspace}*\n" +
-	"workspaces2\tworkspace\"\xed\x03\n" +
+	"workspaces2\tworkspace\"\xf8\x03\n" +
 	"\x06Member\x12\x18\n" +
 	"\x04name\x18\x01 \x01(\tB\x04\xe2A\x01\bR\x04name\x12@\n" +
 	"\x04user\x18\x02 \x01(\tB,\xe2A\x02\x02\x05\xfaA$\n" +
-	"\"accounts.foundations.internal/UserR\x04user\x122\n" +
-	"\x04role\x18\x03 \x01(\x0e2\x18.accounts.v1.Member.RoleB\x04\xe2A\x01\x02R\x04role\x12A\n" +
+	"\"accounts.foundations.internal/UserR\x04user\x12=\n" +
+	"\x04role\x18\x03 \x01(\x0e2\x18.accounts.v1.Member.RoleB\x0f\xe2A\x01\x02\xbaH\b\xc8\x01\x01\x82\x01\x02\x10\x01R\x04role\x12A\n" +
 	"\vcreate_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampB\x04\xe2A\x01\x03R\n" +
 	"createTime\x12A\n" +
 	"\vupdate_time\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampB\x04\xe2A\x01\x03R\n" +

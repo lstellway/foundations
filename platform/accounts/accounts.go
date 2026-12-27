@@ -20,7 +20,6 @@ import (
 	"fmt"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	accountsv1 "github.com/lstellway/foundations/gen/accounts/v1"
 	"github.com/lstellway/foundations/gen/accounts/v1/accountsv1connect"
@@ -30,8 +29,6 @@ import (
 	"github.com/lstellway/foundations/platform/pagination"
 	"github.com/lstellway/foundations/platform/resname"
 )
-
-const maxDisplayNameLen = 200
 
 // Resource name patterns.
 const (
@@ -188,16 +185,6 @@ func checkEtag(etag string, current interface {
 
 // newEtag returns a random value; etags are compared, never parsed.
 func newEtag() string { return rand.Text() }
-
-func validateDisplayName(name string) error {
-	switch {
-	case strings.TrimSpace(name) == "":
-		return errs.New(errs.InvalidArgument, "display_name is required")
-	case utf8.RuneCountInString(name) > maxDisplayNameLen:
-		return errs.New(errs.InvalidArgument, "display_name must be at most %d characters", maxDisplayNameLen)
-	}
-	return nil
-}
 
 // notFound turns storage.ErrNotFound into an errs.NotFound error about
 // name, and wraps other errors with op.

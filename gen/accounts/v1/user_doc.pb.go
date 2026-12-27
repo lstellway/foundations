@@ -11,7 +11,7 @@ func init() {
 	protodoc.Register(map[string]string{
 		"accounts.v1.User":                              "User is a person who can use the server.",
 		"accounts.v1.User.name":                         "Resource name, in the form \"users/{user}\". Assigned by the server.",
-		"accounts.v1.User.display_name":                 "The name shown to other people. At most 200 characters.",
+		"accounts.v1.User.display_name":                 "The name shown to other people.",
 		"accounts.v1.User.email":                        "Email address. Unique, and stored in lower case. Shown only to the user and to admins.",
 		"accounts.v1.User.admin":                        "Admins manage users.",
 		"accounts.v1.User.state":                        "Change it with DisableUser and EnableUser.",

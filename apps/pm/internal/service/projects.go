@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
@@ -19,11 +17,7 @@ import (
 	"github.com/lstellway/foundations/platform/fieldmask"
 	"github.com/lstellway/foundations/platform/listing"
 	"github.com/lstellway/foundations/platform/pagination"
-)
-
-const (
-	maxDisplayNameLen = 200
-	maxDescriptionLen = 10_000
+	"github.com/lstellway/foundations/platform/validation"
 )
 
 // Projects implements pm.v1.ProjectService.
@@ -69,7 +63,7 @@ func (s *Projects) CreateProject(ctx context.Context, req *pmv1.CreateProjectReq
 			return err
 		}
 		project.Creator = caller.User
-		if err := validateProject(project); err != nil {
+		if err := validation.Check("project", project); err != nil {
 			return err
 		}
 		if err := s.store.Projects().Create(ctx, project); err != nil {
@@ -146,7 +140,7 @@ func (s *Projects) UpdateProject(ctx context.Context, req *pmv1.UpdateProjectReq
 			updated = project // Nothing changed: keep the etag so others' stay valid.
 			return nil
 		}
-		if err := validateProject(project); err != nil {
+		if err := validation.Check("project", project); err != nil {
 			return err
 		}
 		project.UpdateTime = timestamppb.New(s.now())
@@ -217,16 +211,4 @@ func getProject(ctx context.Context, store storage.Store, name string) (*pmv1.Pr
 		return nil, fmt.Errorf("get project: %w", err)
 	}
 	return project, nil
-}
-
-func validateProject(p *pmv1.Project) error {
-	switch {
-	case strings.TrimSpace(p.GetDisplayName()) == "":
-		return errs.New(errs.InvalidArgument, "display_name is required")
-	case utf8.RuneCountInString(p.GetDisplayName()) > maxDisplayNameLen:
-		return errs.New(errs.InvalidArgument, "display_name must be at most %d characters", maxDisplayNameLen)
-	case utf8.RuneCountInString(p.GetDescription()) > maxDescriptionLen:
-		return errs.New(errs.InvalidArgument, "description must be at most %d characters", maxDescriptionLen)
-	}
-	return nil
 }

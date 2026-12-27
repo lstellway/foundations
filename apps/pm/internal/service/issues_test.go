@@ -1,6 +1,7 @@
 package service
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -133,7 +134,7 @@ func TestCreateIssueValidation(t *testing.T) {
 		edit(i)
 		return i
 	}
-	manyLabels := make([]string, maxLabels+1)
+	manyLabels := make([]string, 21)
 	for i := range manyLabels {
 		manyLabels[i] = fmt.Sprint("l", i)
 	}
@@ -143,28 +144,33 @@ func TestCreateIssueValidation(t *testing.T) {
 		parent string
 		issue  *pmv1.Issue
 		want   errs.Code
+		msg    string // When set, the error's whole message.
 	}{
-		{"missing parent", "", issue(func(*pmv1.Issue) {}), errs.InvalidArgument},
-		{"bad parent", ws + "/projects/a/b", issue(func(*pmv1.Issue) {}), errs.InvalidArgument},
-		{"unknown project", ws + "/projects/missing", issue(func(*pmv1.Issue) {}), errs.NotFound},
-		{"missing issue", p, nil, errs.InvalidArgument},
-		{"empty title", p, issue(func(i *pmv1.Issue) { i.Title = " " }), errs.InvalidArgument},
-		{"long title", p, issue(func(i *pmv1.Issue) { i.Title = strings.Repeat("x", maxTitleLen+1) }), errs.InvalidArgument},
-		{"long description", p, issue(func(i *pmv1.Issue) { i.Description = strings.Repeat("x", maxIssueDescriptionLen+1) }), errs.InvalidArgument},
-		{"unknown status", p, issue(func(i *pmv1.Issue) { i.Status = 99 }), errs.InvalidArgument},
-		{"unknown priority", p, issue(func(i *pmv1.Issue) { i.Priority = 99 }), errs.InvalidArgument},
-		{"impossible date", p, issue(func(i *pmv1.Issue) { i.DueDate = "2026-02-30" }), errs.InvalidArgument},
-		{"not a date", p, issue(func(i *pmv1.Issue) { i.DueDate = "tomorrow" }), errs.InvalidArgument},
-		{"empty label", p, issue(func(i *pmv1.Issue) { i.Labels = []string{""} }), errs.InvalidArgument},
-		{"padded label", p, issue(func(i *pmv1.Issue) { i.Labels = []string{" bug"} }), errs.InvalidArgument},
-		{"long label", p, issue(func(i *pmv1.Issue) { i.Labels = []string{strings.Repeat("x", maxLabelLen+1)} }), errs.InvalidArgument},
-		{"duplicate label", p, issue(func(i *pmv1.Issue) { i.Labels = []string{"a", "b", "a"} }), errs.InvalidArgument},
-		{"too many labels", p, issue(func(i *pmv1.Issue) { i.Labels = manyLabels }), errs.InvalidArgument},
+		{"missing parent", "", issue(func(*pmv1.Issue) {}), errs.InvalidArgument, ""},
+		{"bad parent", ws + "/projects/a/b", issue(func(*pmv1.Issue) {}), errs.InvalidArgument, ""},
+		{"unknown project", ws + "/projects/missing", issue(func(*pmv1.Issue) {}), errs.NotFound, ""},
+		{"missing issue", p, nil, errs.InvalidArgument, ""},
+		{"no title", p, issue(func(i *pmv1.Issue) { i.Title = "" }), errs.InvalidArgument, "issue.title: value is required"},
+		{"blank title", p, issue(func(i *pmv1.Issue) { i.Title = " " }), errs.InvalidArgument, "issue.title: must not be blank"},
+		{"long title", p, issue(func(i *pmv1.Issue) { i.Title = strings.Repeat("x", 501) }), errs.InvalidArgument, "issue.title: must be at most 500 characters"},
+		{"long description", p, issue(func(i *pmv1.Issue) { i.Description = strings.Repeat("x", 50_001) }), errs.InvalidArgument, "issue.description: must be at most 50000 characters"},
+		{"unknown status", p, issue(func(i *pmv1.Issue) { i.Status = 99 }), errs.InvalidArgument, "issue.status: value must be one of the defined enum values"},
+		{"unknown priority", p, issue(func(i *pmv1.Issue) { i.Priority = 99 }), errs.InvalidArgument, "issue.priority: value must be one of the defined enum values"},
+		{"impossible date", p, issue(func(i *pmv1.Issue) { i.DueDate = "2026-02-30" }), errs.InvalidArgument, "issue.due_date must be a date like \"2026-12-31\", got \"2026-02-30\""},
+		{"not a date", p, issue(func(i *pmv1.Issue) { i.DueDate = "tomorrow" }), errs.InvalidArgument, ""},
+		{"empty label", p, issue(func(i *pmv1.Issue) { i.Labels = []string{""} }), errs.InvalidArgument, "issue.labels[0]: must not be empty or start or end with spaces"},
+		{"padded label", p, issue(func(i *pmv1.Issue) { i.Labels = []string{" bug"} }), errs.InvalidArgument, "issue.labels[0]: must not be empty or start or end with spaces"},
+		{"long label", p, issue(func(i *pmv1.Issue) { i.Labels = []string{strings.Repeat("x", 51)} }), errs.InvalidArgument, "issue.labels[0]: must be at most 50 characters"},
+		{"duplicate label", p, issue(func(i *pmv1.Issue) { i.Labels = []string{"a", "b", "a"} }), errs.InvalidArgument, "issue.labels: repeated value must contain unique items"},
+		{"too many labels", p, issue(func(i *pmv1.Issue) { i.Labels = manyLabels }), errs.InvalidArgument, "issue.labels: must contain no more than 20 item(s)"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := s.CreateIssue(t.Context(), &pmv1.CreateIssueRequest{Parent: tt.parent, Issue: tt.issue})
 			assertCode(t, err, tt.want)
+			if e := (*errs.Error)(nil); tt.msg != "" && errors.As(err, &e) && e.Message != tt.msg {
+				t.Errorf("message = %q, want %q", e.Message, tt.msg)
+			}
 		})
 	}
 

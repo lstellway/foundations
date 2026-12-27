@@ -2,6 +2,8 @@ package accounts
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -628,5 +630,63 @@ func TestUpdatableFields(t *testing.T) {
 		if diff := cmp.Diff(tt.want, fieldmask.Updatable(md)); diff != "" {
 			t.Errorf("%s updatable fields (-want +got):\n%s", md.FullName(), diff)
 		}
+	}
+}
+
+// The rules in the protos apply to every resource the service saves.
+func TestValidation(t *testing.T) {
+	f := newFixture(t)
+	admin := f.createUser("admin@example.com", true)
+	newcomer := f.createUser("new@example.com", false)
+	ws := f.workspaceOf(admin, nil)
+	ctx := f.as(admin)
+	long := strings.Repeat("x", 201)
+
+	tests := []struct {
+		name string
+		call func() error
+		want string
+	}{
+		{"user without email", func() error {
+			_, err := f.s.CreateUser(ctx, &accountsv1.CreateUserRequest{User: &accountsv1.User{DisplayName: "A"}})
+			return err
+		}, "user.email: value is required"},
+		{"user with a bad email", func() error {
+			_, err := f.s.CreateUser(ctx, &accountsv1.CreateUserRequest{User: &accountsv1.User{DisplayName: "A", Email: "a@"}})
+			return err
+		}, "user.email: must be a valid email address"},
+		{"user with a blank name", func() error {
+			_, err := f.s.CreateUser(ctx, &accountsv1.CreateUserRequest{User: &accountsv1.User{DisplayName: " ", Email: "a@example.com"}})
+			return err
+		}, "user.display_name: must not be blank"},
+		{"renaming a user to nothing", func() error {
+			_, err := f.s.UpdateUser(ctx, &accountsv1.UpdateUserRequest{
+				User: &accountsv1.User{Name: newcomer.GetName()}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"display_name"}},
+			})
+			return err
+		}, "user.display_name: value is required"},
+		{"workspace with a long name", func() error {
+			_, err := f.s.CreateWorkspace(ctx, &accountsv1.CreateWorkspaceRequest{Workspace: &accountsv1.Workspace{DisplayName: long}})
+			return err
+		}, "workspace.display_name: must be at most 200 characters"},
+		{"member with an unknown role", func() error {
+			_, err := f.s.CreateMember(ctx, &accountsv1.CreateMemberRequest{
+				Parent: ws, Member: &accountsv1.Member{User: newcomer.GetName(), Role: 99},
+			})
+			return err
+		}, "member.role: value must be one of the defined enum values"},
+		{"API key without a name", func() error {
+			_, err := f.s.CreateApiKey(ctx, &accountsv1.CreateApiKeyRequest{Parent: admin.GetName(), ApiKey: &accountsv1.ApiKey{}})
+			return err
+		}, "api_key.display_name: value is required"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := tt.call()
+			var e *errs.Error
+			if !errors.As(err, &e) || e.Code != errs.InvalidArgument || e.Message != tt.want {
+				t.Errorf("error = %v; want invalid_argument: %s", err, tt.want)
+			}
+		})
 	}
 }

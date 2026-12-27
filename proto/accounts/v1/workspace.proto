@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package accounts.v1;
 
+import "buf/validate/validate.proto";
 import "google/api/field_behavior.proto";
 import "google/api/resource.proto";
 import "google/protobuf/field_mask.proto";
@@ -76,8 +77,17 @@ message Workspace {
   // Resource name, in the form "workspaces/{workspace}". Assigned by the
   // server.
   string name = 1 [(google.api.field_behavior) = IDENTIFIER];
-  // Human-readable name. At most 200 characters.
-  string display_name = 2 [(google.api.field_behavior) = REQUIRED];
+  // Human-readable name.
+  string display_name = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.max_len = 200,
+    (buf.validate.field).cel = {
+      id: "not_blank"
+      message: "must not be blank"
+      expression: "this.trim() != ''"
+    }
+  ];
   // When the workspace was created.
   google.protobuf.Timestamp create_time = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
   // When the workspace was last changed.
@@ -119,7 +129,11 @@ message Member {
     (google.api.resource_reference).type = "accounts.foundations.internal/User"
   ];
   // What the member may do.
-  Role role = 3 [(google.api.field_behavior) = REQUIRED];
+  Role role = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum.defined_only = true
+  ];
   // When the member was added.
   google.protobuf.Timestamp create_time = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
   // When the member was last changed.

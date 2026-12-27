@@ -19,6 +19,7 @@ import (
 	"github.com/lstellway/foundations/platform/errs"
 	"github.com/lstellway/foundations/platform/pagination"
 	"github.com/lstellway/foundations/platform/resname"
+	"github.com/lstellway/foundations/platform/validation"
 )
 
 const (
@@ -91,9 +92,6 @@ func (s *Service) CreateApiKey(ctx context.Context, req *accountsv1.CreateApiKey
 	if in == nil {
 		return nil, errs.New(errs.InvalidArgument, "api_key is required")
 	}
-	if err := validateDisplayName(in.GetDisplayName()); err != nil {
-		return nil, err
-	}
 	now := s.now()
 	if exp := in.GetExpireTime(); exp != nil && (exp.CheckValid() != nil || !exp.AsTime().After(now)) {
 		return nil, errs.New(errs.InvalidArgument, "expire_time must be in the future")
@@ -109,6 +107,9 @@ func (s *Service) CreateApiKey(ctx context.Context, req *accountsv1.CreateApiKey
 		ExpireTime:  in.GetExpireTime(),
 		CreateTime:  timestamppb.New(now),
 		Etag:        newEtag(),
+	}
+	if err := validation.Check("api_key", key); err != nil {
+		return nil, err
 	}
 	secret := secretPrefix + rand.Text()
 	err = s.store.APIKeys().Create(ctx, key, hashSecret(secret))

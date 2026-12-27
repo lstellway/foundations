@@ -79,8 +79,8 @@ func TestCreateProjectValidation(t *testing.T) {
 	for name, project := range map[string]*pmv1.Project{
 		"missing project":       nil,
 		"blank display name":    {DisplayName: "  "},
-		"display name too long": {DisplayName: strings.Repeat("x", maxDisplayNameLen+1)},
-		"description too long":  {DisplayName: "ok", Description: strings.Repeat("x", maxDescriptionLen+1)},
+		"display name too long": {DisplayName: strings.Repeat("x", 201)},
+		"description too long":  {DisplayName: "ok", Description: strings.Repeat("x", 10_001)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := s.CreateProject(t.Context(), &pmv1.CreateProjectRequest{Parent: ws, Project: project})

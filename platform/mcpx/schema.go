@@ -20,7 +20,8 @@ type Schema = map[string]any
 //
 // Each field is described by its proto comment (see platform/protodoc), with
 // enum values' comments and a note for fields in a oneof. OUTPUT_ONLY fields
-// are marked readOnly.
+// are marked readOnly. Validation rules add the limits JSON Schema can state
+// (see applyRules).
 func MessageSchema(md protoreflect.MessageDescriptor) Schema {
 	return messageSchema(md, map[protoreflect.FullName]bool{})
 }
@@ -63,9 +64,9 @@ func fieldSchema(fd protoreflect.FieldDescriptor, visiting map[protoreflect.Full
 		s = valueSchema(fd, visiting)
 	}
 
-	// The field's own description comes first; the type's (such as an
-	// enum's values) follows.
-	doc := []string{protodoc.Comment(fd)}
+	// The field's own description comes first, then its rules; the type's
+	// (such as an enum's values) follows.
+	doc := append([]string{protodoc.Comment(fd)}, applyRules(s, fd)...)
 	if o := fd.ContainingOneof(); o != nil && !o.IsSynthetic() {
 		doc = append(doc, oneofNote(fd, o))
 	}

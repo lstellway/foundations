@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/mail"
 	"slices"
 	"strings"
 
@@ -19,9 +18,8 @@ import (
 	"github.com/lstellway/foundations/platform/fieldmask"
 	"github.com/lstellway/foundations/platform/listing"
 	"github.com/lstellway/foundations/platform/pagination"
+	"github.com/lstellway/foundations/platform/validation"
 )
-
-const maxEmailLen = 254
 
 // selfUpdatableUserFields lists the fields users may change on themselves.
 // Admins may change every updatable field (see fieldmask.Updatable).
@@ -115,7 +113,7 @@ func (s *Service) CreateUser(ctx context.Context, req *accountsv1.CreateUserRequ
 		UpdateTime:  now,
 		Etag:        newEtag(),
 	}
-	if err := validateUser(user); err != nil {
+	if err := validation.Check("user", user); err != nil {
 		return nil, err
 	}
 
@@ -188,7 +186,7 @@ func (s *Service) UpdateUser(ctx context.Context, req *accountsv1.UpdateUserRequ
 			updated = user // Nothing changed: keep the etag so others' stay valid.
 			return nil
 		}
-		if err := validateUser(user); err != nil {
+		if err := validation.Check("user", user); err != nil {
 			return err
 		}
 		if isActiveAdmin(before) && !isActiveAdmin(user) {
@@ -294,26 +292,4 @@ func isActiveAdmin(u *accountsv1.User) bool {
 // normalizeEmail returns email in the form it is stored and compared in.
 func normalizeEmail(email string) string {
 	return strings.ToLower(strings.TrimSpace(email))
-}
-
-// validateEmail checks a normalized email address.
-func validateEmail(email string) error {
-	if email == "" {
-		return errs.New(errs.InvalidArgument, "email is required")
-	}
-	addr, err := mail.ParseAddress(email)
-	if err != nil || addr.Address != email || len(email) > maxEmailLen {
-		return errs.New(errs.InvalidArgument, "email must be a plain address like \"name@example.com\", got %q", email)
-	}
-	return nil
-}
-
-func validateUser(u *accountsv1.User) error {
-	if err := validateDisplayName(u.GetDisplayName()); err != nil {
-		return err
-	}
-	if err := validateEmail(u.GetEmail()); err != nil {
-		return err
-	}
-	return nil
 }

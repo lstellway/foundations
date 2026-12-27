@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package pm.v1;
 
+import "buf/validate/validate.proto";
 import "google/api/field_behavior.proto";
 import "google/api/resource.proto";
 import "google/protobuf/field_mask.proto";
@@ -43,10 +44,22 @@ message Project {
   // Resource name, in the form "workspaces/{workspace}/projects/{project}".
   // Assigned by the server.
   string name = 1 [(google.api.field_behavior) = IDENTIFIER];
-  // Human-readable name. At most 200 characters.
-  string display_name = 2 [(google.api.field_behavior) = REQUIRED];
-  // Longer description. At most 10,000 characters.
-  string description = 3 [(google.api.field_behavior) = OPTIONAL];
+  // Human-readable name.
+  string display_name = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.max_len = 200,
+    (buf.validate.field).cel = {
+      id: "not_blank"
+      message: "must not be blank"
+      expression: "this.trim() != ''"
+    }
+  ];
+  // Longer description.
+  string description = 3 [
+    (google.api.field_behavior) = OPTIONAL,
+    (buf.validate.field).string.max_len = 10000
+  ];
   // When the project was created.
   google.protobuf.Timestamp create_time = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
   // When the project was last changed.

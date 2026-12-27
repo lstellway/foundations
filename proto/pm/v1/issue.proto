@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package pm.v1;
 
+import "buf/validate/validate.proto";
 import "google/api/field_behavior.proto";
 import "google/api/resource.proto";
 import "google/protobuf/field_mask.proto";
@@ -84,23 +85,55 @@ message Issue {
   // {issue} is a number. Assigned by the server: numbers start at 1, count
   // up within each project and are never reused.
   string name = 1 [(google.api.field_behavior) = IDENTIFIER];
-  // Short summary. At most 500 characters.
-  string title = 2 [(google.api.field_behavior) = REQUIRED];
-  // Longer description. At most 50,000 characters.
-  string description = 3 [(google.api.field_behavior) = OPTIONAL];
+  // Short summary.
+  string title = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.max_len = 500,
+    (buf.validate.field).cel = {
+      id: "not_blank"
+      message: "must not be blank"
+      expression: "this.trim() != ''"
+    }
+  ];
+  // Longer description.
+  string description = 3 [
+    (google.api.field_behavior) = OPTIONAL,
+    (buf.validate.field).string.max_len = 50000
+  ];
   // Where the issue is in its workflow. Defaults to STATUS_BACKLOG on
-  // create.
-  Status status = 4 [(google.api.field_behavior) = OPTIONAL];
+  // create, and can't be cleared after.
+  Status status = 4 [
+    (google.api.field_behavior) = OPTIONAL,
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum.defined_only = true
+  ];
   // How urgent the issue is.
-  Priority priority = 5 [(google.api.field_behavior) = OPTIONAL];
+  Priority priority = 5 [
+    (google.api.field_behavior) = OPTIONAL,
+    (buf.validate.field).enum.defined_only = true
+  ];
   // Due date, as "YYYY-MM-DD", or empty for none. A string rather than
   // google.type.Date, so that it reads the same in JSON as everywhere else.
   // (-- api-linter: core::0142::time-field-type=disabled
   //     aip.dev/not-precedent: A calendar date, not a moment in time. --)
   string due_date = 6 [(google.api.field_behavior) = OPTIONAL];
-  // Tags, at most 20. Each is 1 to 50 characters with no leading or
-  // trailing spaces, and appears once.
-  repeated string labels = 7 [(google.api.field_behavior) = OPTIONAL];
+  // Tags.
+  repeated string labels = 7 [
+    (google.api.field_behavior) = OPTIONAL,
+    (buf.validate.field).repeated = {
+      max_items: 20
+      unique: true
+      items: {
+        string: {max_len: 50}
+        cel: {
+          id: "label"
+          message: "must not be empty or start or end with spaces"
+          expression: "this != '' && this.trim() == this"
+        }
+      }
+    }
+  ];
   // The issue's place in its project's order: issues sort by comparing rank
   // byte by byte. Change it with MoveIssue.
   string rank = 8 [(google.api.field_behavior) = OUTPUT_ONLY];

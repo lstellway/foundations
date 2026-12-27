@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package accounts.v1;
 
+import "buf/validate/validate.proto";
 import "google/api/field_behavior.proto";
 import "google/api/resource.proto";
 import "google/protobuf/field_mask.proto";
@@ -62,11 +63,27 @@ message User {
 
   // Resource name, in the form "users/{user}". Assigned by the server.
   string name = 1 [(google.api.field_behavior) = IDENTIFIER];
-  // The name shown to other people. At most 200 characters.
-  string display_name = 2 [(google.api.field_behavior) = REQUIRED];
+  // The name shown to other people.
+  string display_name = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.max_len = 200,
+    (buf.validate.field).cel = {
+      id: "not_blank"
+      message: "must not be blank"
+      expression: "this.trim() != ''"
+    }
+  ];
   // Email address. Unique, and stored in lower case. Shown only to the
   // user and to admins.
-  string email = 3 [(google.api.field_behavior) = REQUIRED];
+  string email = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      email: true
+      max_len: 254
+    }
+  ];
   // Admins manage users.
   bool admin = 4 [(google.api.field_behavior) = OPTIONAL];
   // Change it with DisableUser and EnableUser.

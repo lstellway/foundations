@@ -3,6 +3,9 @@ modules:
   - path: proto
 deps:
   - buf.build/googleapis/googleapis
+  # Validation rules. Pinned to the commit that buf.build/go/protovalidate's
+  # generated Go code (in go.mod) was built from; update the two together.
+  - buf.build/bufbuild/protovalidate:511051f7f4374c3ca873b53ae68a9288
 lint:
   use:
     - STANDARD

@@ -7,6 +7,7 @@
 package pmv1
 
 import (
+	_ "buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go/buf/validate"
 	_ "google.golang.org/genproto/googleapis/api/annotations"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
@@ -162,12 +163,12 @@ type Issue struct {
 	// {issue} is a number. Assigned by the server: numbers start at 1, count
 	// up within each project and are never reused.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	// Short summary. At most 500 characters.
+	// Short summary.
 	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
-	// Longer description. At most 50,000 characters.
+	// Longer description.
 	Description string `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
 	// Where the issue is in its workflow. Defaults to STATUS_BACKLOG on
-	// create.
+	// create, and can't be cleared after.
 	Status Issue_Status `protobuf:"varint,4,opt,name=status,proto3,enum=pm.v1.Issue_Status" json:"status,omitempty"`
 	// How urgent the issue is.
 	Priority Issue_Priority `protobuf:"varint,5,opt,name=priority,proto3,enum=pm.v1.Issue_Priority" json:"priority,omitempty"`
@@ -177,8 +178,7 @@ type Issue struct {
 	//
 	//	aip.dev/not-precedent: A calendar date, not a moment in time. --)
 	DueDate string `protobuf:"bytes,6,opt,name=due_date,json=dueDate,proto3" json:"due_date,omitempty"`
-	// Tags, at most 20. Each is 1 to 50 characters with no leading or
-	// trailing spaces, and appears once.
+	// Tags.
 	Labels []string `protobuf:"bytes,7,rep,name=labels,proto3" json:"labels,omitempty"`
 	// The issue's place in its project's order: issues sort by comparing rank
 	// byte by byte. Change it with MoveIssue.
@@ -1013,15 +1013,17 @@ var File_pm_v1_issue_proto protoreflect.FileDescriptor
 
 const file_pm_v1_issue_proto_rawDesc = "" +
 	"\n" +
-	"\x11pm/v1/issue.proto\x12\x05pm.v1\x1a\x1fgoogle/api/field_behavior.proto\x1a\x19google/api/resource.proto\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xf9\x06\n" +
+	"\x11pm/v1/issue.proto\x12\x05pm.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x19google/api/resource.proto\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xc1\b\n" +
 	"\x05Issue\x12\x18\n" +
-	"\x04name\x18\x01 \x01(\tB\x04\xe2A\x01\bR\x04name\x12\x1a\n" +
-	"\x05title\x18\x02 \x01(\tB\x04\xe2A\x01\x02R\x05title\x12&\n" +
-	"\vdescription\x18\x03 \x01(\tB\x04\xe2A\x01\x01R\vdescription\x121\n" +
-	"\x06status\x18\x04 \x01(\x0e2\x13.pm.v1.Issue.StatusB\x04\xe2A\x01\x01R\x06status\x127\n" +
-	"\bpriority\x18\x05 \x01(\x0e2\x15.pm.v1.Issue.PriorityB\x04\xe2A\x01\x01R\bpriority\x12\x1f\n" +
-	"\bdue_date\x18\x06 \x01(\tB\x04\xe2A\x01\x01R\adueDate\x12\x1c\n" +
-	"\x06labels\x18\a \x03(\tB\x04\xe2A\x01\x01R\x06labels\x12\x18\n" +
+	"\x04name\x18\x01 \x01(\tB\x04\xe2A\x01\bR\x04name\x12Y\n" +
+	"\x05title\x18\x02 \x01(\tBC\xe2A\x01\x02\xbaH<\xba\x011\n" +
+	"\tnot_blank\x12\x11must not be blank\x1a\x11this.trim() != ''\xc8\x01\x01r\x03\x18\xf4\x03R\x05title\x12/\n" +
+	"\vdescription\x18\x03 \x01(\tB\r\xe2A\x01\x01\xbaH\x06r\x04\x18І\x03R\vdescription\x12<\n" +
+	"\x06status\x18\x04 \x01(\x0e2\x13.pm.v1.Issue.StatusB\x0f\xe2A\x01\x01\xbaH\b\xc8\x01\x01\x82\x01\x02\x10\x01R\x06status\x12?\n" +
+	"\bpriority\x18\x05 \x01(\x0e2\x15.pm.v1.Issue.PriorityB\f\xe2A\x01\x01\xbaH\x05\x82\x01\x02\x10\x01R\bpriority\x12\x1f\n" +
+	"\bdue_date\x18\x06 \x01(\tB\x04\xe2A\x01\x01R\adueDate\x12\x88\x01\n" +
+	"\x06labels\x18\a \x03(\tBp\xe2A\x01\x01\xbaHi\x92\x01f\x10\x14\x18\x01\"`\xba\x01Y\n" +
+	"\x05label\x12-must not be empty or start or end with spaces\x1a!this != '' && this.trim() == thisr\x02\x182R\x06labels\x12\x18\n" +
 	"\x04rank\x18\b \x01(\tB\x04\xe2A\x01\x03R\x04rank\x12A\n" +
 	"\vcreate_time\x18\t \x01(\v2\x1a.google.protobuf.TimestampB\x04\xe2A\x01\x03R\n" +
 	"createTime\x12A\n" +

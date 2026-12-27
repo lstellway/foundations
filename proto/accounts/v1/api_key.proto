@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package accounts.v1;
 
+import "buf/validate/validate.proto";
 import "google/api/field_behavior.proto";
 import "google/api/resource.proto";
 import "google/protobuf/timestamp.proto";
@@ -42,8 +43,17 @@ message ApiKey {
   // Resource name, in the form "users/{user}/apiKeys/{api_key}". Assigned by
   // the server.
   string name = 1 [(google.api.field_behavior) = IDENTIFIER];
-  // What the key is for, such as "Laptop agent". At most 200 characters.
-  string display_name = 2 [(google.api.field_behavior) = REQUIRED];
+  // What the key is for, such as "Laptop agent".
+  string display_name = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.max_len = 200,
+    (buf.validate.field).cel = {
+      id: "not_blank"
+      message: "must not be blank"
+      expression: "this.trim() != ''"
+    }
+  ];
   // When set, the key can only read: requests that would change anything
   // fail.
   bool read_only = 3 [

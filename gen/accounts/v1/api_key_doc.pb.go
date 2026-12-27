@@ -11,7 +11,7 @@ func init() {
 	protodoc.Register(map[string]string{
 		"accounts.v1.ApiKey":                              "ApiKey lets a program act as the user who owns it.",
 		"accounts.v1.ApiKey.name":                         "Resource name, in the form \"users/{user}/apiKeys/{api_key}\". Assigned by the server.",
-		"accounts.v1.ApiKey.display_name":                 "What the key is for, such as \"Laptop agent\". At most 200 characters.",
+		"accounts.v1.ApiKey.display_name":                 "What the key is for, such as \"Laptop agent\".",
 		"accounts.v1.ApiKey.read_only":                    "When set, the key can only read: requests that would change anything fail.",
 		"accounts.v1.ApiKey.expire_time":                  "When the key stops working. Without it the key works until it is deleted. Must be in the future.",
 		"accounts.v1.ApiKey.last_use_time":                "Roughly when the key was last used, to within a few minutes. Unset if the key has never been used.",

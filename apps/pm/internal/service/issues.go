@@ -6,9 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
-	"unicode/utf8"
 
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -21,13 +19,7 @@ import (
 	"github.com/lstellway/foundations/platform/listing"
 	"github.com/lstellway/foundations/platform/pagination"
 	"github.com/lstellway/foundations/platform/rank"
-)
-
-const (
-	maxTitleLen            = 500
-	maxIssueDescriptionLen = 50_000
-	maxLabels              = 20
-	maxLabelLen            = 50
+	"github.com/lstellway/foundations/platform/validation"
 )
 
 // Issues implements pm.v1.IssueService.
@@ -326,53 +318,15 @@ func getIssue(ctx context.Context, store storage.Store, name string) (*pmv1.Issu
 	return issue, nil
 }
 
+// validateIssue checks an issue about to be saved: the rules in its proto,
+// and that due_date is a real date, which a proto rule can't say.
 func validateIssue(i *pmv1.Issue) error {
-	switch {
-	case strings.TrimSpace(i.GetTitle()) == "":
-		return errs.New(errs.InvalidArgument, "title is required")
-	case utf8.RuneCountInString(i.GetTitle()) > maxTitleLen:
-		return errs.New(errs.InvalidArgument, "title must be at most %d characters", maxTitleLen)
-	case utf8.RuneCountInString(i.GetDescription()) > maxIssueDescriptionLen:
-		return errs.New(errs.InvalidArgument, "description must be at most %d characters", maxIssueDescriptionLen)
-	}
-	if err := validateStatus("status", i.GetStatus()); err != nil {
+	if err := validation.Check("issue", i); err != nil {
 		return err
-	}
-	if _, ok := pmv1.Issue_Priority_name[int32(i.GetPriority())]; !ok {
-		return errs.New(errs.InvalidArgument, "priority %d is not a known priority", i.GetPriority())
 	}
 	if d := i.GetDueDate(); d != "" {
 		if _, err := time.Parse(time.DateOnly, d); err != nil {
-			return errs.New(errs.InvalidArgument, `due_date must be a date like "2026-12-31", got %q`, d)
-		}
-	}
-	return validateLabels(i.GetLabels())
-}
-
-func validateStatus(field string, s pmv1.Issue_Status) error {
-	if s == pmv1.Issue_STATUS_UNSPECIFIED {
-		return errs.New(errs.InvalidArgument, "%s is required", field)
-	}
-	if _, ok := pmv1.Issue_Status_name[int32(s)]; !ok {
-		return errs.New(errs.InvalidArgument, "%s %d is not a known status", field, s)
-	}
-	return nil
-}
-
-func validateLabels(labels []string) error {
-	if len(labels) > maxLabels {
-		return errs.New(errs.InvalidArgument, "an issue can have at most %d labels", maxLabels)
-	}
-	for i, label := range labels {
-		switch {
-		case label == "":
-			return errs.New(errs.InvalidArgument, "labels must not be empty")
-		case strings.TrimSpace(label) != label:
-			return errs.New(errs.InvalidArgument, "label %q must not start or end with spaces", label)
-		case utf8.RuneCountInString(label) > maxLabelLen:
-			return errs.New(errs.InvalidArgument, "labels must be at most %d characters", maxLabelLen)
-		case slices.Contains(labels[:i], label):
-			return errs.New(errs.InvalidArgument, "label %q appears more than once", label)
+			return errs.New(errs.InvalidArgument, `issue.due_date must be a date like "2026-12-31", got %q`, d)
 		}
 	}
 	return nil

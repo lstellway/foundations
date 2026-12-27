@@ -3,8 +3,10 @@ clean: true
 managed:
   enabled: true
   disable:
-    # Generated Go for googleapis lives in google.golang.org/genproto.
+    # Generated Go for googleapis lives in google.golang.org/genproto, and
+    # for protovalidate in buf.build/gen/go/bufbuild/protovalidate.
     - module: buf.build/googleapis/googleapis
+    - module: buf.build/bufbuild/protovalidate
   override:
     - file_option: go_package_prefix
       value: github.com/lstellway/foundations/gen

@@ -17,6 +17,7 @@ import (
 	"github.com/lstellway/foundations/platform/listing"
 	"github.com/lstellway/foundations/platform/pagination"
 	"github.com/lstellway/foundations/platform/resname"
+	"github.com/lstellway/foundations/platform/validation"
 )
 
 const ownerRole = accountsv1.Member_ROLE_OWNER
@@ -35,9 +36,6 @@ func (s *Service) CreateWorkspace(ctx context.Context, req *accountsv1.CreateWor
 	in := req.GetWorkspace()
 	if in == nil {
 		return nil, errs.New(errs.InvalidArgument, "workspace is required")
-	}
-	if err := validateDisplayName(in.GetDisplayName()); err != nil {
-		return nil, err
 	}
 	var workspace *accountsv1.Workspace
 	err = s.store.Atomic(ctx, func(ctx context.Context) error {
@@ -64,6 +62,9 @@ func (s *Service) createWorkspace(ctx context.Context, owner, displayName string
 		CreateTime:  now,
 		UpdateTime:  now,
 		Etag:        newEtag(),
+	}
+	if err := validation.Check("workspace", workspace); err != nil {
+		return nil, err
 	}
 	if err := s.store.Workspaces().Create(ctx, workspace); err != nil {
 		return nil, fmt.Errorf("create workspace: %w", err)
@@ -143,7 +144,7 @@ func (s *Service) UpdateWorkspace(ctx context.Context, req *accountsv1.UpdateWor
 			updated = workspace // Nothing changed: keep the etag so others' stay valid.
 			return nil
 		}
-		if err := validateDisplayName(workspace.GetDisplayName()); err != nil {
+		if err := validation.Check("workspace", workspace); err != nil {
 			return err
 		}
 		workspace.UpdateTime = timestamppb.New(s.now())
@@ -212,9 +213,6 @@ func (s *Service) CreateMember(ctx context.Context, req *accountsv1.CreateMember
 	if _, err := resname.Parse("member.user", userPattern, in.GetUser()); err != nil {
 		return nil, err
 	}
-	if err := validateRole(in.GetRole()); err != nil {
-		return nil, err
-	}
 	now := timestamppb.New(s.now())
 	member := &accountsv1.Member{
 		Name:       memberName(parent, in.GetUser()),
@@ -223,6 +221,9 @@ func (s *Service) CreateMember(ctx context.Context, req *accountsv1.CreateMember
 		CreateTime: now,
 		UpdateTime: now,
 		Etag:       newEtag(),
+	}
+	if err := validation.Check("member", member); err != nil {
+		return nil, err
 	}
 	err := s.store.Atomic(ctx, func(ctx context.Context) error {
 		if _, err := s.store.Users().Get(ctx, member.GetUser()); err != nil {
@@ -313,7 +314,7 @@ func (s *Service) UpdateMember(ctx context.Context, req *accountsv1.UpdateMember
 			updated = member // Nothing changed: keep the etag so others' stay valid.
 			return nil
 		}
-		if err := validateRole(member.GetRole()); err != nil {
+		if err := validation.Check("member", member); err != nil {
 			return err
 		}
 		if before.GetRole() == ownerRole && member.GetRole() != ownerRole {
@@ -406,11 +407,4 @@ func (s *Service) authorizeName(ctx context.Context, field, pattern, name string
 	}
 	_, err = s.Authorize(ctx, "workspaces/"+ids[0], need)
 	return err
-}
-
-func validateRole(r accountsv1.Member_Role) error {
-	if _, ok := accountsv1.Member_Role_name[int32(r)]; !ok || r == accountsv1.Member_ROLE_UNSPECIFIED {
-		return errs.New(errs.InvalidArgument, "role must be ROLE_VIEWER, ROLE_EDITOR or ROLE_OWNER")
-	}
-	return nil
 }

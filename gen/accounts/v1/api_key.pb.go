@@ -7,6 +7,7 @@
 package accountsv1
 
 import (
+	_ "buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go/buf/validate"
 	_ "google.golang.org/genproto/googleapis/api/annotations"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
@@ -29,7 +30,7 @@ type ApiKey struct {
 	// Resource name, in the form "users/{user}/apiKeys/{api_key}". Assigned by
 	// the server.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	// What the key is for, such as "Laptop agent". At most 200 characters.
+	// What the key is for, such as "Laptop agent".
 	DisplayName string `protobuf:"bytes,2,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
 	// When set, the key can only read: requests that would change anything
 	// fail.
@@ -574,10 +575,11 @@ var File_accounts_v1_api_key_proto protoreflect.FileDescriptor
 
 const file_accounts_v1_api_key_proto_rawDesc = "" +
 	"\n" +
-	"\x19accounts/v1/api_key.proto\x12\vaccounts.v1\x1a\x1fgoogle/api/field_behavior.proto\x1a\x19google/api/resource.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xb2\x03\n" +
+	"\x19accounts/v1/api_key.proto\x12\vaccounts.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1fgoogle/api/field_behavior.proto\x1a\x19google/api/resource.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xf1\x03\n" +
 	"\x06ApiKey\x12\x18\n" +
-	"\x04name\x18\x01 \x01(\tB\x04\xe2A\x01\bR\x04name\x12'\n" +
-	"\fdisplay_name\x18\x02 \x01(\tB\x04\xe2A\x01\x02R\vdisplayName\x12\"\n" +
+	"\x04name\x18\x01 \x01(\tB\x04\xe2A\x01\bR\x04name\x12f\n" +
+	"\fdisplay_name\x18\x02 \x01(\tBC\xe2A\x01\x02\xbaH<\xba\x011\n" +
+	"\tnot_blank\x12\x11must not be blank\x1a\x11this.trim() != ''\xc8\x01\x01r\x03\x18\xc8\x01R\vdisplayName\x12\"\n" +
 	"\tread_only\x18\x03 \x01(\bB\x05\xe2A\x02\x01\x05R\breadOnly\x12B\n" +
 	"\vexpire_time\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampB\x05\xe2A\x02\x01\x05R\n" +
 	"expireTime\x12D\n" +
