@@ -56,6 +56,7 @@ platform/                    shared by all apps
   sqlitedb/  memdb/          the database an app's storage modules share
   connectx/                  Connect adapter (gRPC, gRPC-Web, HTTP/JSON)
   mcpx/                      MCP adapter: API methods as MCP tools
+  protodoc/                  proto comments at run time, and the plugin that generates them
 tools/                       developer tools with large dependency trees (api-linter)
 apps/pm/
   cmd/pm-server/             wires the layers together, serves them, and sets up users

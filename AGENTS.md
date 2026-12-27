@@ -2,7 +2,8 @@
 
 Read `README.md` first. It explains the layers, the rules that separate them,
 the layout and the API conventions. This file adds what you need to change the
-code safely.
+code safely. `ROADMAP.md` holds what's decided but not built yet; read it
+before starting a new feature.
 
 ## Commands
 
@@ -67,6 +68,9 @@ separately.
   `IMMUTABLE`), and comment everything. To break a rule in one place,
   disable it there with a `(-- api-linter: rule=disabled ... --)` comment
   that says why; rules we break everywhere are in `api-linter.yaml`.
+- Comments are the API's documentation, and agents read them too: MCP tool
+  schemas carry them, without the `(-- ... --)` notes. Write them for
+  someone calling the API.
 - Fields the server sets (a user's `state`) are `OUTPUT_ONLY`. Change them
   with a state method such as `DisableUser`, not through Update.
 - Field behavior decides what Update may change: `fieldmask.Resolve` allows
@@ -128,13 +132,23 @@ separately.
 ## MCP tools
 
 Expose a method to agents by registering it in `internal/mcptools` (or
-`platform/accounts/mcptools`) with a clear description. Methods that change who
-can reach what (users, members, API keys) stay off MCP. Set `ReadOnlyHint` on
-reads and `DestructiveHint` on deletes. Input and output schemas are built from
-the proto messages. Proto comments don't reach them, so the tool description
-must explain anything an agent needs to know about the fields. List tools
-include the schema's filter and order help (`Schema.Describe`, through the
-service's `...ListHelp` functions).
+`platform/accounts/mcptools`) with a name, title and description. Methods that
+change who can reach what (users, members, API keys) stay off MCP.
+
+`mcpx.AddMethod` derives the rest from the protos:
+
+- Input and output schemas come from the request and response messages. Each
+  field is described by its proto comment (generated into `gen/` by
+  `platform/protodoc`), enum values by theirs, and `OUTPUT_ONLY` fields are
+  marked read-only. So write field docs in the proto, where every client
+  sees them, and keep the tool description to what fields can't say:
+  an example call, which fields are required, and which other tools to use.
+- Hints come from the RPC: read-only for `NO_SIDE_EFFECTS`, destructive for
+  every other method except `Create...`. Don't set them by hand.
+
+`TestToolsAreDescribed` in `main_test.go` fails if a tool's hints or field
+descriptions are missing. List tools include the schema's filter and order
+help (`Schema.Describe`, through the service's `...ListHelp` functions).
 
 ## CI
 

@@ -293,6 +293,43 @@ func TestEveryMethodIsServed(t *testing.T) {
 	}
 }
 
+// TestToolsAreDescribed checks that every MCP tool has the hints of the RPC
+// it wraps, and that proto comments reach every field of its schemas.
+func TestToolsAreDescribed(t *testing.T) {
+	s := newTestServer(t)
+	res, err := s.mustMCP(s.adminKey).ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range res.Tools {
+		// AddMethod sets one or the other only when it finds the RPC.
+		if a := tool.Annotations; a == nil || (!a.ReadOnlyHint && a.DestructiveHint == nil) {
+			t.Errorf("%s: hints not set from an RPC: %+v", tool.Name, a)
+		}
+		checkDescribed(t, tool.Name+" input", tool.InputSchema)
+		checkDescribed(t, tool.Name+" output", tool.OutputSchema)
+	}
+}
+
+// checkDescribed reports every property in a JSON Schema, at any depth,
+// that has no description.
+func checkDescribed(t *testing.T, path string, schema any) {
+	t.Helper()
+	s, ok := schema.(map[string]any)
+	if !ok {
+		return
+	}
+	props, _ := s["properties"].(map[string]any)
+	for name, p := range props {
+		if d, _ := p.(map[string]any)["description"].(string); d == "" {
+			t.Errorf("%s.%s has no description", path, name)
+		}
+		checkDescribed(t, path+"."+name, p)
+	}
+	checkDescribed(t, path+"[]", s["items"])
+	checkDescribed(t, path+"{}", s["additionalProperties"])
+}
+
 // TestIssuesOverEveryProtocol creates, moves and lists issues across
 // protocols, including enum and list fields in JSON.
 func TestIssuesOverEveryProtocol(t *testing.T) {

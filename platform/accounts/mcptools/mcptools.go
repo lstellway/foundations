@@ -19,7 +19,7 @@ func Register(s *mcp.Server, a *accounts.Service) {
 		Name: "get_user",
 		Description: `Get a user by resource name, e.g. {"name": "users/0193..."}. ` +
 			`{"name": "users/me"} returns the user you are acting for. For other users you see only name and displayName.`,
-		Annotations: &mcp.ToolAnnotations{Title: "Get user", ReadOnlyHint: true},
+		Annotations: &mcp.ToolAnnotations{Title: "Get user"},
 	}, a.GetUser)
 
 	mcpx.AddMethod(s, mcp.Tool{
@@ -28,13 +28,13 @@ func Register(s *mcp.Server, a *accounts.Service) {
 			`use a workspace's name (e.g. "workspaces/0193...") as the parent when listing or creating it. ` +
 			`Returns up to pageSize workspaces (default 50) and a nextPageToken; pass it as pageToken, with the same filter and orderBy, to get the next page. ` +
 			accounts.WorkspaceListHelp(),
-		Annotations: &mcp.ToolAnnotations{Title: "List workspaces", ReadOnlyHint: true},
+		Annotations: &mcp.ToolAnnotations{Title: "List workspaces"},
 	}, a.ListWorkspaces)
 
 	mcpx.AddMethod(s, mcp.Tool{
 		Name:        "get_workspace",
 		Description: `Get a workspace you are a member of, e.g. {"name": "workspaces/0193..."}.`,
-		Annotations: &mcp.ToolAnnotations{Title: "Get workspace", ReadOnlyHint: true},
+		Annotations: &mcp.ToolAnnotations{Title: "Get workspace"},
 	}, a.GetWorkspace)
 
 	mcpx.AddMethod(s, mcp.Tool{
@@ -51,6 +51,6 @@ func Register(s *mcp.Server, a *accounts.Service) {
 			`Returns up to pageSize members (default 50) and a nextPageToken; pass it as pageToken, with the same filter and orderBy, to get the next page. ` +
 			`In filters, "users/me" stands for you: {"filter": "user = \"users/me\""} finds your own membership. ` +
 			accounts.MemberListHelp(),
-		Annotations: &mcp.ToolAnnotations{Title: "List members", ReadOnlyHint: true},
+		Annotations: &mcp.ToolAnnotations{Title: "List members"},
 	}, a.ListMembers)
 }

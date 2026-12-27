@@ -18,3 +18,7 @@ plugins:
     opt:
       - paths=source_relative
       - simple
+  # Proto comments, for code that describes the API at run time (MCP tools).
+  - local: ["go", "run", "./platform/protodoc/protoc-gen-go-doc"]
+    out: gen
+    opt: paths=source_relative

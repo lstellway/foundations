@@ -1,7 +1,14 @@
 package mcpx
 
 import (
+	"slices"
+	"strings"
+
+	"google.golang.org/genproto/googleapis/api/annotations"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
+
+	"github.com/lstellway/foundations/platform/protodoc"
 )
 
 // Schema is a JSON Schema document.
@@ -10,6 +17,10 @@ type Schema = map[string]any
 // MessageSchema returns a JSON Schema describing the protojson form of a
 // message. Field names use their JSON names (lowerCamelCase); protojson also
 // accepts the original snake_case names on input.
+//
+// Each field is described by its proto comment (see platform/protodoc), with
+// enum values' comments and a note for fields in a oneof. OUTPUT_ONLY fields
+// are marked readOnly.
 func MessageSchema(md protoreflect.MessageDescriptor) Schema {
 	return messageSchema(md, map[protoreflect.FullName]bool{})
 }
@@ -39,16 +50,60 @@ func messageSchema(md protoreflect.MessageDescriptor, visiting map[protoreflect.
 }
 
 func fieldSchema(fd protoreflect.FieldDescriptor, visiting map[protoreflect.FullName]bool) Schema {
+	var s Schema
 	switch {
 	case fd.IsMap():
-		return Schema{
+		s = Schema{
 			"type":                 "object",
 			"additionalProperties": valueSchema(fd.MapValue(), visiting),
 		}
 	case fd.IsList():
-		return Schema{"type": "array", "items": valueSchema(fd, visiting)}
+		s = Schema{"type": "array", "items": valueSchema(fd, visiting)}
 	default:
-		return valueSchema(fd, visiting)
+		s = valueSchema(fd, visiting)
+	}
+
+	// The field's own description comes first; the type's (such as an
+	// enum's values) follows.
+	doc := []string{protodoc.Comment(fd)}
+	if o := fd.ContainingOneof(); o != nil && !o.IsSynthetic() {
+		doc = append(doc, oneofNote(fd, o))
+	}
+	if d, ok := s["description"].(string); ok {
+		doc = append(doc, d)
+	}
+	describe(s, doc...)
+
+	if slices.Contains(behaviors(fd), annotations.FieldBehavior_OUTPUT_ONLY) {
+		s["readOnly"] = true
+	}
+	return s
+}
+
+// oneofNote says which other fields fd excludes.
+func oneofNote(fd protoreflect.FieldDescriptor, o protoreflect.OneofDescriptor) string {
+	var others []string
+	fields := o.Fields()
+	for i := range fields.Len() {
+		if f := fields.Get(i); f != fd {
+			others = append(others, f.JSONName())
+		}
+	}
+	return "Cannot be set together with " + strings.Join(others, " or ") + "."
+}
+
+func behaviors(fd protoreflect.FieldDescriptor) []annotations.FieldBehavior {
+	return proto.GetExtension(fd.Options(), annotations.E_FieldBehavior).([]annotations.FieldBehavior)
+}
+
+// describe sets s's description to the non-empty parts of doc, one per
+// paragraph.
+func describe(s Schema, doc ...string) {
+	doc = slices.DeleteFunc(doc, func(d string) bool { return d == "" })
+	if len(doc) > 0 {
+		s["description"] = strings.Join(doc, "\n\n")
+	} else {
+		delete(s, "description")
 	}
 }
 
@@ -84,10 +139,17 @@ func enumSchema(ed protoreflect.EnumDescriptor) Schema {
 	}
 	values := ed.Values()
 	names := make([]string, values.Len())
+	var docs []string
 	for i := range values.Len() {
-		names[i] = string(values.Get(i).Name())
+		v := values.Get(i)
+		names[i] = string(v.Name())
+		if doc := protodoc.Comment(v); doc != "" {
+			docs = append(docs, names[i]+": "+doc)
+		}
 	}
-	return Schema{"type": "string", "enum": names}
+	s := Schema{"type": "string", "enum": names}
+	describe(s, strings.Join(docs, "\n"))
+	return s
 }
 
 // wellKnownSchema covers the google.protobuf types whose JSON form differs
