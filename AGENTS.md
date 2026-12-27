@@ -30,8 +30,8 @@ separately.
 - Every service method checks access first. App methods call
   `Authorizer.Authorize` with the workspace in the resource name and the role
   they need (viewer to read, editor to change). An unchecked method is a
-  security bug: `authz_test.go` calls each method as each role, so add new
-  methods there.
+  security bug: `authz_test.go` calls each method as each role, and fails
+  until every RPC in the protos is in its table.
 - The service returns `platform/errs` errors (`errs.New`, `errs.Wrap`). Never
   return protocol errors such as `*connect.Error` from it.
 - Storage returns its sentinel errors (`storage.ErrNotFound`,
@@ -69,8 +69,14 @@ separately.
   that says why; rules we break everywhere are in `api-linter.yaml`.
 - Fields the server sets (a user's `state`) are `OUTPUT_ONLY`. Change them
   with a state method such as `DisableUser`, not through Update.
+- Field behavior decides what Update may change: `fieldmask.Resolve` allows
+  fields marked `REQUIRED` or `OPTIONAL`, except `IDENTIFIER`, `OUTPUT_ONLY`,
+  `IMMUTABLE` and `etag`. Each module's `TestUpdatableFields` pins the
+  result, so a proto edit cannot open a field to updates unnoticed. Rules
+  narrower than that (who may change which field) stay in the service.
 - Mark read-only methods `option idempotency_level = NO_SIDE_EFFECTS;`. This
-  lets them be called with HTTP GET.
+  lets them be called with HTTP GET, and is what the access tests use to
+  decide whether a method reads or writes.
 
 ## Storage
 
@@ -111,7 +117,12 @@ separately.
 - Compare proto messages with `cmp.Diff(want, got, protocmp.Transform())`.
 - `apps/pm/cmd/pm-server/main_test.go` calls the services over Connect, gRPC
   and MCP, with and without credentials. When you add a service, extend it so
-  every protocol is covered.
+  every protocol is covered. `TestEveryMethodIsServed` already checks that
+  every RPC in the protos is mounted and that only `NO_SIDE_EFFECTS` methods
+  answer GET.
+- `platform/apitest` lists a proto package's methods for tests like these.
+  Check a table against the protos with `apitest.CheckCovered` instead of
+  relying on people to remember to extend it.
 - Run the race detector (`make test` does).
 
 ## MCP tools

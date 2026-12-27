@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -12,11 +14,13 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"google.golang.org/protobuf/reflect/protoreflect"
 
 	accountsv1 "github.com/lstellway/foundations/gen/accounts/v1"
 	"github.com/lstellway/foundations/gen/accounts/v1/accountsv1connect"
 	pmv1 "github.com/lstellway/foundations/gen/pm/v1"
 	"github.com/lstellway/foundations/gen/pm/v1/pmv1connect"
+	"github.com/lstellway/foundations/platform/apitest"
 	"github.com/lstellway/foundations/platform/auth"
 )
 
@@ -237,6 +241,55 @@ func TestAuthOverEveryProtocol(t *testing.T) {
 	}
 	if out, isErr := callTool(t, session, "get_user", map[string]any{"name": "users/me"}); isErr || !strings.Contains(out, "bob@example.com") {
 		t.Errorf("get_user(users/me) over MCP = %s, want Bob", out)
+	}
+}
+
+// TestEveryMethodIsServed calls every RPC in the protos over plain HTTP
+// with an empty request and no credentials. Each must reach its service,
+// which refuses it: unauthenticated, or invalid_argument for methods that
+// read the resource name before checking access. Methods marked
+// NO_SIDE_EFFECTS must also be callable with GET, and only they.
+func TestEveryMethodIsServed(t *testing.T) {
+	s := newTestServer(t)
+	client := s.client("")
+	// call returns the HTTP status and the Connect error code, if any.
+	call := func(t *testing.T, method, url string) (int, string) {
+		t.Helper()
+		var body io.Reader
+		if method == http.MethodPost {
+			body = strings.NewReader("{}")
+		}
+		req, err := http.NewRequestWithContext(t.Context(), method, url, body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var e struct{ Code string }
+		_ = json.NewDecoder(resp.Body).Decode(&e) // Not every refusal has a body.
+		return resp.StatusCode, e.Code
+	}
+	refused := func(code string) bool { return code == "unauthenticated" || code == "invalid_argument" }
+	for _, pkg := range []protoreflect.FullName{"accounts.v1", "pm.v1"} {
+		for _, md := range apitest.Methods(t, pkg) {
+			t.Run(string(md.FullName()), func(t *testing.T) {
+				path := s.srv.URL + "/" + string(md.Parent().FullName()) + "/" + string(md.Name())
+				if status, code := call(t, http.MethodPost, path); !refused(code) {
+					t.Errorf("POST: status %d, code %q; want unauthenticated or invalid_argument", status, code)
+				}
+				status, code := call(t, http.MethodGet, path+"?connect=v1&encoding=json&message=%7B%7D")
+				switch {
+				case apitest.ReadOnly(md) && !refused(code):
+					t.Errorf("GET: status %d, code %q; want unauthenticated or invalid_argument", status, code)
+				case !apitest.ReadOnly(md) && status != http.StatusMethodNotAllowed:
+					t.Errorf("GET: status %d, want %d", status, http.StatusMethodNotAllowed)
+				}
+			})
+		}
 	}
 }
 

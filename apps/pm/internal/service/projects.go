@@ -126,7 +126,7 @@ func (s *Projects) UpdateProject(ctx context.Context, req *pmv1.UpdateProjectReq
 	if err := s.authorize(ctx, "project.name", in.GetName(), editor); err != nil {
 		return nil, err
 	}
-	paths, err := fieldmask.Resolve(in, req.GetUpdateMask().GetPaths(), updatableProjectFields)
+	paths, err := fieldmask.Resolve(in, req.GetUpdateMask().GetPaths())
 	if err != nil {
 		return nil, err
 	}
@@ -230,6 +230,3 @@ func validateProject(p *pmv1.Project) error {
 	}
 	return nil
 }
-
-// updatableProjectFields lists the fields UpdateProject may change.
-var updatableProjectFields = []string{"display_name", "description"}

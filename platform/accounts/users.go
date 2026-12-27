@@ -23,12 +23,9 @@ import (
 
 const maxEmailLen = 254
 
-// updatableUserFields lists the fields UpdateUser may change, and
-// selfUpdatableUserFields those users may change on themselves.
-var (
-	updatableUserFields     = []string{"display_name", "email", "admin"}
-	selfUpdatableUserFields = []string{"display_name"}
-)
+// selfUpdatableUserFields lists the fields users may change on themselves.
+// Admins may change every updatable field (see fieldmask.Updatable).
+var selfUpdatableUserFields = []string{"display_name"}
 
 // personalWorkspaceName is the display name of the workspace every user
 // gets when they are created.
@@ -155,7 +152,7 @@ func (s *Service) UpdateUser(ctx context.Context, req *accountsv1.UpdateUserRequ
 	if err != nil {
 		return nil, err
 	}
-	paths, err := fieldmask.Resolve(in, req.GetUpdateMask().GetPaths(), updatableUserFields)
+	paths, err := fieldmask.Resolve(in, req.GetUpdateMask().GetPaths())
 	if err != nil {
 		return nil, err
 	}

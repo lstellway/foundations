@@ -30,9 +30,6 @@ const (
 	maxLabelLen            = 50
 )
 
-// updatableIssueFields lists the fields UpdateIssue may change.
-var updatableIssueFields = []string{"title", "description", "status", "priority", "due_date", "labels"}
-
 // Issues implements pm.v1.IssueService.
 type Issues struct {
 	store  storage.Store
@@ -157,7 +154,7 @@ func (s *Issues) UpdateIssue(ctx context.Context, req *pmv1.UpdateIssueRequest) 
 	if _, err := s.authorize(ctx, "issue.name", in.GetName(), editor); err != nil {
 		return nil, err
 	}
-	paths, err := fieldmask.Resolve(in, req.GetUpdateMask().GetPaths(), updatableIssueFields)
+	paths, err := fieldmask.Resolve(in, req.GetUpdateMask().GetPaths())
 	if err != nil {
 		return nil, err
 	}

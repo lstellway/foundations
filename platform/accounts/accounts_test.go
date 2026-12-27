@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/go-cmp/cmp"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/testing/protocmp"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -14,6 +15,7 @@ import (
 	"github.com/lstellway/foundations/platform/accounts/storage/memory"
 	"github.com/lstellway/foundations/platform/auth"
 	"github.com/lstellway/foundations/platform/errs"
+	"github.com/lstellway/foundations/platform/fieldmask"
 	"github.com/lstellway/foundations/platform/memdb"
 	"github.com/lstellway/foundations/platform/pagination"
 )
@@ -607,5 +609,24 @@ func TestAuthenticateRecordsUseNowAndThen(t *testing.T) {
 	use(epoch.Add(lastUseGranularity))
 	if got := lastUse(); !got.Equal(epoch.Add(lastUseGranularity)) {
 		t.Errorf("last use = %v, want %v", got, epoch.Add(lastUseGranularity))
+	}
+}
+
+// TestUpdatableFields pins the fields Update methods may change, which
+// come from the protos' field_behavior annotations. Widening one is a
+// decision, not a side effect of editing a proto.
+func TestUpdatableFields(t *testing.T) {
+	for _, tt := range []struct {
+		resource proto.Message
+		want     []string
+	}{
+		{&accountsv1.User{}, []string{"display_name", "email", "admin"}},
+		{&accountsv1.Workspace{}, []string{"display_name"}},
+		{&accountsv1.Member{}, []string{"role"}},
+	} {
+		md := tt.resource.ProtoReflect().Descriptor()
+		if diff := cmp.Diff(tt.want, fieldmask.Updatable(md)); diff != "" {
+			t.Errorf("%s updatable fields (-want +got):\n%s", md.FullName(), diff)
+		}
 	}
 }

@@ -49,7 +49,8 @@ platform/                    shared by all apps
   listing/                   List filters and order_by: parsing, matching, sorting
     listingtest/             checks a store's List against the reference rules
   pagination/                page size and page token conventions
-  fieldmask/                 update mask conventions
+  fieldmask/                 update mask conventions, from field behavior
+  apitest/                   checks that tests cover every RPC in the protos
   rank/                      sort keys for lists people order by hand
   resname/                   resource name parsing
   sqlitedb/  memdb/          the database an app's storage modules share
@@ -162,7 +163,9 @@ These follow [Google's API design guides](https://google.aip.dev):
   - `page_size` and `page_token`. A token is opaque and works only with the
     same parent, `filter` and `order_by` it came from.
   Field names can be written as in proto (`due_date`) or JSON (`dueDate`).
-- `Update` takes an `update_mask` naming the fields to change.
+- `Update` takes an `update_mask` naming the fields to change. Without one,
+  it changes the fields you set. Fields marked `OUTPUT_ONLY`, `IMMUTABLE` or
+  `IDENTIFIER` in the proto can't be updated.
 - Without permission, a request fails with `permission_denied`, whether or not
   the resource exists. `not_found` means you have access and it doesn't exist.
 - Every resource has an `etag`. Send it back on update or delete to fail with

@@ -7,23 +7,28 @@ import (
 	"slices"
 	"strings"
 
+	"google.golang.org/genproto/googleapis/api/annotations"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/lstellway/foundations/platform/errs"
 )
 
-// Resolve returns the fields an update changes, given the update_mask paths
-// from the request and the fields callers may update:
+// Resolve returns the fields an update changes, given the resource from
+// the request and the update_mask paths:
 //
 //   - No paths: every updatable field that is set in msg (non-zero scalars,
 //     non-empty lists, present messages).
 //   - "*": every updatable field, so fields left unset in msg are cleared.
 //   - Otherwise: the paths given, each of which must be updatable.
-func Resolve(msg proto.Message, paths, updatable []string) ([]string, error) {
+//
+// Which fields are updatable comes from the resource's proto; see
+// Updatable.
+func Resolve(msg proto.Message, paths []string) ([]string, error) {
+	m := msg.ProtoReflect()
+	updatable := Updatable(m.Descriptor())
 	switch {
 	case len(paths) == 0:
-		m := msg.ProtoReflect()
 		fields := m.Descriptor().Fields()
 		var set []string
 		for _, name := range updatable {
@@ -36,7 +41,7 @@ func Resolve(msg proto.Message, paths, updatable []string) ([]string, error) {
 		if len(paths) > 1 {
 			return nil, errs.New(errs.InvalidArgument, `update_mask "*" cannot be combined with other fields`)
 		}
-		return slices.Clone(updatable), nil
+		return updatable, nil
 	}
 	for _, path := range paths {
 		if !slices.Contains(updatable, path) {
@@ -45,6 +50,37 @@ func Resolve(msg proto.Message, paths, updatable []string) ([]string, error) {
 		}
 	}
 	return slices.Compact(slices.Sorted(slices.Values(paths))), nil
+}
+
+// Updatable returns the fields of a resource that an Update method may
+// change, in field number order: those annotated REQUIRED or OPTIONAL
+// (google.api.field_behavior) and not also IDENTIFIER, OUTPUT_ONLY or
+// IMMUTABLE. etag is never updatable: it is sent only to check for
+// conflicting changes. A field with no annotation is not updatable, so
+// forgetting one cannot expose a field.
+func Updatable(md protoreflect.MessageDescriptor) []string {
+	var names []string
+	fields := md.Fields()
+	for i := range fields.Len() {
+		fd := fields.Get(i)
+		if fd.Name() == "etag" {
+			continue
+		}
+		behaviors, _ := proto.GetExtension(fd.Options(), annotations.E_FieldBehavior).([]annotations.FieldBehavior)
+		input, settable := false, true
+		for _, b := range behaviors {
+			switch b {
+			case annotations.FieldBehavior_REQUIRED, annotations.FieldBehavior_OPTIONAL:
+				input = true
+			case annotations.FieldBehavior_IDENTIFIER, annotations.FieldBehavior_OUTPUT_ONLY, annotations.FieldBehavior_IMMUTABLE:
+				settable = false
+			}
+		}
+		if input && settable {
+			names = append(names, string(fd.Name()))
+		}
+	}
+	return names
 }
 
 // Apply copies the named fields from src to dst, clearing in dst any that

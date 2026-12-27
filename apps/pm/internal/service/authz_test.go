@@ -9,6 +9,7 @@ import (
 	pmv1 "github.com/lstellway/foundations/gen/pm/v1"
 	"github.com/lstellway/foundations/platform/accounts"
 	accountsmemory "github.com/lstellway/foundations/platform/accounts/storage/memory"
+	"github.com/lstellway/foundations/platform/apitest"
 	"github.com/lstellway/foundations/platform/auth"
 	"github.com/lstellway/foundations/platform/errs"
 	"github.com/lstellway/foundations/platform/memdb"
@@ -77,29 +78,29 @@ func TestAccess(t *testing.T) {
 		t.Errorf("issue creators = %q, %q; want %q, %q", issue.GetCreator(), other.GetCreator(), editor.User, owner.User)
 	}
 
-	// Each call, and whether it only reads.
+	// Each method, named as in the proto. Methods marked NO_SIDE_EFFECTS
+	// need a viewer; the rest need an editor.
 	calls := []struct {
-		name  string
-		reads bool
-		call  func(context.Context) error
+		name string
+		call func(context.Context) error
 	}{
-		{"ListProjects", true, func(ctx context.Context) error {
+		{"ListProjects", func(ctx context.Context) error {
 			_, err := w.projects.ListProjects(ctx, &pmv1.ListProjectsRequest{Parent: ws})
 			return err
 		}},
-		{"GetProject", true, func(ctx context.Context) error {
+		{"GetProject", func(ctx context.Context) error {
 			_, err := w.projects.GetProject(ctx, &pmv1.GetProjectRequest{Name: project.GetName()})
 			return err
 		}},
-		{"CreateProject", false, func(ctx context.Context) error {
+		{"CreateProject", func(ctx context.Context) error {
 			_, err := w.projects.CreateProject(ctx, &pmv1.CreateProjectRequest{Parent: ws, Project: &pmv1.Project{DisplayName: "New"}})
 			return err
 		}},
-		{"UpdateProject", false, func(ctx context.Context) error {
+		{"UpdateProject", func(ctx context.Context) error {
 			_, err := w.projects.UpdateProject(ctx, &pmv1.UpdateProjectRequest{Project: &pmv1.Project{Name: project.GetName(), Description: "Changed"}})
 			return err
 		}},
-		{"DeleteProject", false, func(ctx context.Context) error {
+		{"DeleteProject", func(ctx context.Context) error {
 			// The project has issues, so a permitted call fails with
 			// failed_precondition and changes nothing.
 			_, err := w.projects.DeleteProject(ctx, &pmv1.DeleteProjectRequest{Name: project.GetName()})
@@ -108,27 +109,27 @@ func TestAccess(t *testing.T) {
 			}
 			return err
 		}},
-		{"ListIssues", true, func(ctx context.Context) error {
+		{"ListIssues", func(ctx context.Context) error {
 			_, err := w.issues.ListIssues(ctx, &pmv1.ListIssuesRequest{Parent: project.GetName()})
 			return err
 		}},
-		{"GetIssue", true, func(ctx context.Context) error {
+		{"GetIssue", func(ctx context.Context) error {
 			_, err := w.issues.GetIssue(ctx, &pmv1.GetIssueRequest{Name: issue.GetName()})
 			return err
 		}},
-		{"CreateIssue", false, func(ctx context.Context) error {
+		{"CreateIssue", func(ctx context.Context) error {
 			_, err := w.issues.CreateIssue(ctx, &pmv1.CreateIssueRequest{Parent: project.GetName(), Issue: &pmv1.Issue{Title: "New"}})
 			return err
 		}},
-		{"UpdateIssue", false, func(ctx context.Context) error {
+		{"UpdateIssue", func(ctx context.Context) error {
 			_, err := w.issues.UpdateIssue(ctx, &pmv1.UpdateIssueRequest{Issue: &pmv1.Issue{Name: issue.GetName(), Description: "Changed"}})
 			return err
 		}},
-		{"MoveIssue", false, func(ctx context.Context) error {
+		{"MoveIssue", func(ctx context.Context) error {
 			_, err := w.issues.MoveIssue(ctx, &pmv1.MoveIssueRequest{Name: issue.GetName(), Position: &pmv1.MoveIssueRequest_After{After: other.GetName()}})
 			return err
 		}},
-		{"DeleteIssue", false, func(ctx context.Context) error {
+		{"DeleteIssue", func(ctx context.Context) error {
 			// A missing issue: a permitted call fails with not_found.
 			_, err := w.issues.DeleteIssue(ctx, &pmv1.DeleteIssueRequest{Name: project.GetName() + "/issues/99"})
 			if errs.CodeOf(err) == errs.NotFound {
@@ -150,10 +151,20 @@ func TestAccess(t *testing.T) {
 		{"stranger", w.ctx(stranger), errs.PermissionDenied, errs.PermissionDenied},
 		{"no credentials", t.Context(), errs.Unauthenticated, errs.Unauthenticated},
 	}
+	methods := apitest.Methods(t, "pm.v1")
+	var names []string
+	for _, call := range calls {
+		names = append(names, call.name)
+	}
+	apitest.CheckCovered(t, methods, names)
 	for _, c := range callers {
 		for _, call := range calls {
+			md := methods[call.name]
+			if md == nil {
+				continue // Reported by CheckCovered.
+			}
 			want := c.writes
-			if call.reads {
+			if apitest.ReadOnly(md) {
 				want = c.reads
 			}
 			err := call.call(c.ctx)

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	accountsv1 "github.com/lstellway/foundations/gen/accounts/v1"
+	"github.com/lstellway/foundations/platform/apitest"
 	"github.com/lstellway/foundations/platform/auth"
 	"github.com/lstellway/foundations/platform/errs"
 )
@@ -30,10 +31,9 @@ func TestAccess(t *testing.T) {
 	})).GetApiKey()
 
 	type call struct {
+		// name is the method's name in the proto. Read-only keys may call
+		// only methods marked NO_SIDE_EFFECTS.
 		name string
-		// writes is set for calls that change data, which read-only keys
-		// may not make.
-		writes bool
 		// allowed names the callers the call is for.
 		allowed []string
 		// permitted is the outcome of an allowed call: errs.Internal for
@@ -46,69 +46,69 @@ func TestAccess(t *testing.T) {
 	err := func(_ any, err error) error { return err }
 	calls := []call{
 		// Users.
-		{"GetUser", false, users, errs.Internal, func(ctx context.Context) error {
+		{"GetUser", users, errs.Internal, func(ctx context.Context) error {
 			return err(f.s.GetUser(ctx, &accountsv1.GetUserRequest{Name: owner.GetName()}))
 		}},
-		{"ListUsers", false, []string{"admin"}, errs.Internal, func(ctx context.Context) error {
+		{"ListUsers", []string{"admin"}, errs.Internal, func(ctx context.Context) error {
 			return err(f.s.ListUsers(ctx, &accountsv1.ListUsersRequest{Filter: `email = "owner@example.com"`}))
 		}},
-		{"CreateUser", true, []string{"admin"}, errs.AlreadyExists, func(ctx context.Context) error {
+		{"CreateUser", []string{"admin"}, errs.AlreadyExists, func(ctx context.Context) error {
 			return err(f.s.CreateUser(ctx, &accountsv1.CreateUserRequest{User: &accountsv1.User{DisplayName: "Dup", Email: "owner@example.com"}}))
 		}},
-		{"UpdateUser", true, []string{"admin"}, errs.Aborted, func(ctx context.Context) error {
+		{"UpdateUser", []string{"admin"}, errs.Aborted, func(ctx context.Context) error {
 			// Users may rename themselves; this is someone else for all but admin.
 			return err(f.s.UpdateUser(ctx, &accountsv1.UpdateUserRequest{User: &accountsv1.User{Name: admin.GetName(), DisplayName: "X", Etag: "stale"}}))
 		}},
-		{"DisableUser", true, []string{"admin"}, errs.Aborted, func(ctx context.Context) error {
+		{"DisableUser", []string{"admin"}, errs.Aborted, func(ctx context.Context) error {
 			return err(f.s.DisableUser(ctx, &accountsv1.DisableUserRequest{Name: stranger.GetName(), Etag: "stale"}))
 		}},
-		{"EnableUser", true, []string{"admin"}, errs.Aborted, func(ctx context.Context) error {
+		{"EnableUser", []string{"admin"}, errs.Aborted, func(ctx context.Context) error {
 			return err(f.s.EnableUser(ctx, &accountsv1.EnableUserRequest{Name: stranger.GetName(), Etag: "stale"}))
 		}},
 		// Workspaces.
-		{"ListWorkspaces", false, users, errs.Internal, func(ctx context.Context) error {
+		{"ListWorkspaces", users, errs.Internal, func(ctx context.Context) error {
 			return err(f.s.ListWorkspaces(ctx, &accountsv1.ListWorkspacesRequest{}))
 		}},
-		{"CreateWorkspace", true, users, errs.Internal, func(ctx context.Context) error {
+		{"CreateWorkspace", users, errs.Internal, func(ctx context.Context) error {
 			return err(f.s.CreateWorkspace(ctx, &accountsv1.CreateWorkspaceRequest{Workspace: &accountsv1.Workspace{DisplayName: "Mine"}}))
 		}},
-		{"GetWorkspace", false, members, errs.Internal, func(ctx context.Context) error {
+		{"GetWorkspace", members, errs.Internal, func(ctx context.Context) error {
 			return err(f.s.GetWorkspace(ctx, &accountsv1.GetWorkspaceRequest{Name: ws}))
 		}},
-		{"UpdateWorkspace", true, []string{"owner"}, errs.Aborted, func(ctx context.Context) error {
+		{"UpdateWorkspace", []string{"owner"}, errs.Aborted, func(ctx context.Context) error {
 			return err(f.s.UpdateWorkspace(ctx, &accountsv1.UpdateWorkspaceRequest{Workspace: &accountsv1.Workspace{Name: ws, DisplayName: "X", Etag: "stale"}}))
 		}},
-		{"DeleteWorkspace", true, []string{"owner"}, errs.Aborted, func(ctx context.Context) error {
+		{"DeleteWorkspace", []string{"owner"}, errs.Aborted, func(ctx context.Context) error {
 			return err(f.s.DeleteWorkspace(ctx, &accountsv1.DeleteWorkspaceRequest{Name: ws, Etag: "stale"}))
 		}},
 		// Members.
-		{"ListMembers", false, members, errs.Internal, func(ctx context.Context) error {
+		{"ListMembers", members, errs.Internal, func(ctx context.Context) error {
 			return err(f.s.ListMembers(ctx, &accountsv1.ListMembersRequest{Parent: ws, Filter: `role = ROLE_OWNER`}))
 		}},
-		{"GetMember", false, members, errs.Internal, func(ctx context.Context) error {
+		{"GetMember", members, errs.Internal, func(ctx context.Context) error {
 			return err(f.s.GetMember(ctx, &accountsv1.GetMemberRequest{Name: member(owner)}))
 		}},
-		{"CreateMember", true, []string{"owner"}, errs.AlreadyExists, func(ctx context.Context) error {
+		{"CreateMember", []string{"owner"}, errs.AlreadyExists, func(ctx context.Context) error {
 			return err(f.s.CreateMember(ctx, &accountsv1.CreateMemberRequest{Parent: ws, Member: &accountsv1.Member{User: viewer.GetName(), Role: accountsv1.Member_ROLE_EDITOR}}))
 		}},
-		{"UpdateMember", true, []string{"owner"}, errs.Aborted, func(ctx context.Context) error {
+		{"UpdateMember", []string{"owner"}, errs.Aborted, func(ctx context.Context) error {
 			return err(f.s.UpdateMember(ctx, &accountsv1.UpdateMemberRequest{Member: &accountsv1.Member{Name: member(viewer), Role: accountsv1.Member_ROLE_EDITOR, Etag: "stale"}}))
 		}},
-		{"DeleteMember", true, []string{"owner", "editor"}, errs.Aborted, func(ctx context.Context) error {
+		{"DeleteMember", []string{"owner", "editor"}, errs.Aborted, func(ctx context.Context) error {
 			// Owners remove anyone; members remove themselves.
 			return err(f.s.DeleteMember(ctx, &accountsv1.DeleteMemberRequest{Name: member(editor), Etag: "stale"}))
 		}},
 		// API keys, all the owner's.
-		{"CreateApiKey", true, []string{"owner"}, errs.InvalidArgument, func(ctx context.Context) error {
+		{"CreateApiKey", []string{"owner"}, errs.InvalidArgument, func(ctx context.Context) error {
 			return err(f.s.CreateApiKey(ctx, &accountsv1.CreateApiKeyRequest{Parent: owner.GetName(), ApiKey: &accountsv1.ApiKey{}}))
 		}},
-		{"GetApiKey", false, []string{"admin", "owner"}, errs.Internal, func(ctx context.Context) error {
+		{"GetApiKey", []string{"admin", "owner"}, errs.Internal, func(ctx context.Context) error {
 			return err(f.s.GetApiKey(ctx, &accountsv1.GetApiKeyRequest{Name: key.GetName()}))
 		}},
-		{"ListApiKeys", false, []string{"admin", "owner"}, errs.Internal, func(ctx context.Context) error {
+		{"ListApiKeys", []string{"admin", "owner"}, errs.Internal, func(ctx context.Context) error {
 			return err(f.s.ListApiKeys(ctx, &accountsv1.ListApiKeysRequest{Parent: owner.GetName()}))
 		}},
-		{"DeleteApiKey", true, []string{"admin", "owner"}, errs.Aborted, func(ctx context.Context) error {
+		{"DeleteApiKey", []string{"admin", "owner"}, errs.Aborted, func(ctx context.Context) error {
 			return err(f.s.DeleteApiKey(ctx, &accountsv1.DeleteApiKeyRequest{Name: key.GetName(), Etag: "stale"}))
 		}},
 	}
@@ -127,13 +127,23 @@ func TestAccess(t *testing.T) {
 		{"owner", f.readOnly(owner), true},
 		{"", t.Context(), false}, // No credentials.
 	}
+	methods := apitest.Methods(t, "accounts.v1")
+	var names []string
+	for _, call := range calls {
+		names = append(names, call.name)
+	}
+	apitest.CheckCovered(t, methods, names)
 	for _, c := range callers {
 		for _, call := range calls {
+			md := methods[call.name]
+			if md == nil {
+				continue // Reported by CheckCovered.
+			}
 			want := call.permitted
 			switch {
 			case c.name == "":
 				want = errs.Unauthenticated
-			case !slices.Contains(call.allowed, c.name), c.readOnly && call.writes:
+			case !slices.Contains(call.allowed, c.name), c.readOnly && !apitest.ReadOnly(md):
 				want = errs.PermissionDenied
 			}
 			desc := c.name

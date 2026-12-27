@@ -19,11 +19,6 @@ import (
 	"github.com/lstellway/foundations/platform/resname"
 )
 
-var (
-	updatableWorkspaceFields = []string{"display_name"}
-	updatableMemberFields    = []string{"role"}
-)
-
 const ownerRole = accountsv1.Member_ROLE_OWNER
 
 func (s *Service) CreateWorkspace(ctx context.Context, req *accountsv1.CreateWorkspaceRequest) (*accountsv1.CreateWorkspaceResponse, error) {
@@ -128,7 +123,7 @@ func (s *Service) UpdateWorkspace(ctx context.Context, req *accountsv1.UpdateWor
 	if err := s.authorizeName(ctx, "workspace.name", workspacePattern, in.GetName(), ownerRole); err != nil {
 		return nil, err
 	}
-	paths, err := fieldmask.Resolve(in, req.GetUpdateMask().GetPaths(), updatableWorkspaceFields)
+	paths, err := fieldmask.Resolve(in, req.GetUpdateMask().GetPaths())
 	if err != nil {
 		return nil, err
 	}
@@ -298,7 +293,7 @@ func (s *Service) UpdateMember(ctx context.Context, req *accountsv1.UpdateMember
 	if err := s.authorizeName(ctx, "member.name", memberPattern, name, ownerRole); err != nil {
 		return nil, err
 	}
-	paths, err := fieldmask.Resolve(in, req.GetUpdateMask().GetPaths(), updatableMemberFields)
+	paths, err := fieldmask.Resolve(in, req.GetUpdateMask().GetPaths())
 	if err != nil {
 		return nil, err
 	}
