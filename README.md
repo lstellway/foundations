@@ -166,8 +166,9 @@ These follow [Google's API design guides](https://google.aip.dev):
   - `page_size` and `page_token`. A token is opaque and works only with the
     same parent, `filter` and `order_by` it came from.
   Field names can be written as in proto (`due_date`) or JSON (`dueDate`).
-- `Update` takes an `update_mask` naming the fields to change. Without one,
-  it changes the fields you set. Fields marked `OUTPUT_ONLY`, `IMMUTABLE` or
+- `Update` takes an `update_mask` naming the fields to change; a named field
+  you leave empty is cleared. Without one, it changes the fields you set.
+  The wildcard `"*"` is not supported, since JSON clients can't send it. Fields marked `OUTPUT_ONLY`, `IMMUTABLE` or
   `IDENTIFIER` in the proto can't be updated.
 - Limits on what a field may hold (lengths, counts, formats) are
   [protovalidate](https://protovalidate.com) rules in the proto, such as

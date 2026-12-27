@@ -55,7 +55,7 @@ func init() {
 		"pm.v1.ListIssuesResponse.next_page_token": "Pass as page_token to fetch the next page. Empty on the last page.",
 		"pm.v1.UpdateIssueRequest":                 "The request for UpdateIssue.",
 		"pm.v1.UpdateIssueRequest.issue":           "The issue to update, identified by name. Set etag to guard against overwriting someone else's change.",
-		"pm.v1.UpdateIssueRequest.update_mask":     "Fields to update: any of \"title\", \"description\", \"status\", \"priority\", \"due_date\" and \"labels\", or \"*\" for all of them. When empty, every non-empty updatable field in issue is updated.",
+		"pm.v1.UpdateIssueRequest.update_mask":     "Fields to update: any of \"title\", \"description\", \"status\", \"priority\", \"due_date\" and \"labels\". A named field left empty in issue is cleared. When empty, every non-empty updatable field in issue is updated.",
 		"pm.v1.UpdateIssueResponse":                "The response from UpdateIssue.",
 		"pm.v1.UpdateIssueResponse.issue":          "The updated issue.",
 		"pm.v1.MoveIssueRequest":                   "The request for MoveIssue.",

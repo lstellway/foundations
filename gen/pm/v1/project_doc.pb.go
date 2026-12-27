@@ -37,7 +37,7 @@ func init() {
 		"pm.v1.ListProjectsResponse.next_page_token": "Pass as page_token to fetch the next page. Empty on the last page.",
 		"pm.v1.UpdateProjectRequest":                 "The request for UpdateProject.",
 		"pm.v1.UpdateProjectRequest.project":         "The project to update, identified by name. Set etag to guard against overwriting someone else's change.",
-		"pm.v1.UpdateProjectRequest.update_mask":     "Fields to update: \"display_name\", \"description\", or \"*\" for both. When empty, every non-empty updatable field in project is updated.",
+		"pm.v1.UpdateProjectRequest.update_mask":     "Fields to update: \"display_name\" and \"description\". A named field left empty in project is cleared. When empty, every non-empty updatable field in project is updated.",
 		"pm.v1.UpdateProjectResponse":                "The response from UpdateProject.",
 		"pm.v1.UpdateProjectResponse.project":        "The updated project.",
 		"pm.v1.DeleteProjectRequest":                 "The request for DeleteProject.",

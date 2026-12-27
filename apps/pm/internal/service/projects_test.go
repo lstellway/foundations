@@ -171,7 +171,7 @@ func TestUpdateProject(t *testing.T) {
 	}{
 		{"mask selects field", &pmv1.Project{DisplayName: "New", Description: "ignored"}, []string{"display_name"}, "New", "desc"},
 		{"empty mask uses non-empty fields", &pmv1.Project{Description: "changed"}, nil, "New", "changed"},
-		{"star replaces all and can clear", &pmv1.Project{DisplayName: "Star"}, []string{"*"}, "Star", ""},
+		{"naming an unset field clears it", &pmv1.Project{DisplayName: "Both"}, []string{"display_name", "description"}, "Both", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -215,9 +215,9 @@ func TestUpdateProjectErrors(t *testing.T) {
 			Project:    &pmv1.Project{Name: p.GetName()},
 			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"create_time"}},
 		}, errs.InvalidArgument},
-		{"star mixed", &pmv1.UpdateProjectRequest{
-			Project:    &pmv1.Project{Name: p.GetName()},
-			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"*", "description"}},
+		{"wildcard", &pmv1.UpdateProjectRequest{
+			Project:    &pmv1.Project{Name: p.GetName(), DisplayName: "x"},
+			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"*"}},
 		}, errs.InvalidArgument},
 		{"clears required field", &pmv1.UpdateProjectRequest{
 			Project:    &pmv1.Project{Name: p.GetName()},

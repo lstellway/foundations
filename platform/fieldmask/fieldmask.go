@@ -19,8 +19,11 @@ import (
 //
 //   - No paths: every updatable field that is set in msg (non-zero scalars,
 //     non-empty lists, present messages).
-//   - "*": every updatable field, so fields left unset in msg are cleared.
-//   - Otherwise: the paths given, each of which must be updatable.
+//   - Otherwise: the paths given, each of which must be updatable. Naming
+//     a field that is unset in msg clears it.
+//
+// The wildcard "*" is refused: protojson rejects it in a FieldMask, so it
+// would work over gRPC but not over Connect JSON or MCP.
 //
 // Which fields are updatable comes from the resource's proto; see
 // Updatable.
@@ -38,10 +41,8 @@ func Resolve(msg proto.Message, paths []string) ([]string, error) {
 		}
 		return set, nil
 	case slices.Contains(paths, "*"):
-		if len(paths) > 1 {
-			return nil, errs.New(errs.InvalidArgument, `update_mask "*" cannot be combined with other fields`)
-		}
-		return updatable, nil
+		return nil, errs.New(errs.InvalidArgument, `update_mask "*" is not supported; name the fields to change: %s`,
+			strings.Join(updatable, ", "))
 	}
 	for _, path := range paths {
 		if !slices.Contains(updatable, path) {

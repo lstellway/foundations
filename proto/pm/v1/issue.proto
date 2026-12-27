@@ -232,8 +232,8 @@ message UpdateIssueRequest {
   // overwriting someone else's change.
   Issue issue = 1 [(google.api.field_behavior) = REQUIRED];
   // Fields to update: any of "title", "description", "status", "priority",
-  // "due_date" and "labels", or "*" for all of them. When empty, every
-  // non-empty updatable field in issue is updated.
+  // "due_date" and "labels". A named field left empty in issue is cleared.
+  // When empty, every non-empty updatable field in issue is updated.
   google.protobuf.FieldMask update_mask = 2 [(google.api.field_behavior) = OPTIONAL];
 }
 

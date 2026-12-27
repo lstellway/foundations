@@ -200,8 +200,8 @@ message UpdateWorkspaceRequest {
   // The workspace to update, identified by name. Set etag to guard against
   // overwriting someone else's change.
   Workspace workspace = 1 [(google.api.field_behavior) = REQUIRED];
-  // Fields to update: "display_name", or "*". When empty, every non-empty
-  // updatable field in workspace is updated.
+  // Fields to update: "display_name". When empty, every non-empty updatable
+  // field in workspace is updated.
   google.protobuf.FieldMask update_mask = 2 [(google.api.field_behavior) = OPTIONAL];
 }
 
@@ -297,8 +297,8 @@ message UpdateMemberRequest {
   // The member to update, identified by name. Set etag to guard against
   // overwriting someone else's change.
   Member member = 1 [(google.api.field_behavior) = REQUIRED];
-  // Fields to update: "role", or "*". When empty, every non-empty updatable
-  // field in member is updated.
+  // Fields to update: "role". When empty, every non-empty updatable field in
+  // member is updated.
   google.protobuf.FieldMask update_mask = 2 [(google.api.field_behavior) = OPTIONAL];
 }
 

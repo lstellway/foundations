@@ -470,8 +470,9 @@ type UpdateProjectRequest struct {
 	// The project to update, identified by name. Set etag to guard against
 	// overwriting someone else's change.
 	Project *Project `protobuf:"bytes,1,opt,name=project,proto3" json:"project,omitempty"`
-	// Fields to update: "display_name", "description", or "*" for both.
-	// When empty, every non-empty updatable field in project is updated.
+	// Fields to update: "display_name" and "description". A named field left
+	// empty in project is cleared. When empty, every non-empty updatable
+	// field in project is updated.
 	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

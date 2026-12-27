@@ -143,8 +143,9 @@ message UpdateProjectRequest {
   // The project to update, identified by name. Set etag to guard against
   // overwriting someone else's change.
   Project project = 1 [(google.api.field_behavior) = REQUIRED];
-  // Fields to update: "display_name", "description", or "*" for both.
-  // When empty, every non-empty updatable field in project is updated.
+  // Fields to update: "display_name" and "description". A named field left
+  // empty in project is cleared. When empty, every non-empty updatable
+  // field in project is updated.
   google.protobuf.FieldMask update_mask = 2 [(google.api.field_behavior) = OPTIONAL];
 }
 

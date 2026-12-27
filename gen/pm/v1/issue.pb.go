@@ -662,8 +662,8 @@ type UpdateIssueRequest struct {
 	// overwriting someone else's change.
 	Issue *Issue `protobuf:"bytes,1,opt,name=issue,proto3" json:"issue,omitempty"`
 	// Fields to update: any of "title", "description", "status", "priority",
-	// "due_date" and "labels", or "*" for all of them. When empty, every
-	// non-empty updatable field in issue is updated.
+	// "due_date" and "labels". A named field left empty in issue is cleared.
+	// When empty, every non-empty updatable field in issue is updated.
 	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

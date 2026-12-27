@@ -40,7 +40,7 @@ func init() {
 		"accounts.v1.CreateUserResponse.user":           "The created user.",
 		"accounts.v1.UpdateUserRequest":                 "The request for UpdateUser.",
 		"accounts.v1.UpdateUserRequest.user":            "The user to update, identified by name. Set etag to guard against overwriting someone else's change.",
-		"accounts.v1.UpdateUserRequest.update_mask":     "Fields to update: any of \"display_name\", \"email\" and \"admin\", or \"*\" for all of them. When empty, every non-empty updatable field in user is updated.",
+		"accounts.v1.UpdateUserRequest.update_mask":     "Fields to update: any of \"display_name\", \"email\" and \"admin\". A named field left empty in user is cleared. When empty, every non-empty updatable field in user is updated.",
 		"accounts.v1.UpdateUserResponse":                "The response from UpdateUser.",
 		"accounts.v1.UpdateUserResponse.user":           "The updated user.",
 		"accounts.v1.DisableUserRequest":                "The request for DisableUser.",

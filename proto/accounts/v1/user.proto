@@ -154,9 +154,9 @@ message UpdateUserRequest {
   // The user to update, identified by name. Set etag to guard against
   // overwriting someone else's change.
   User user = 1 [(google.api.field_behavior) = REQUIRED];
-  // Fields to update: any of "display_name", "email" and "admin", or "*"
-  // for all of them. When empty, every non-empty updatable field in user is
-  // updated.
+  // Fields to update: any of "display_name", "email" and "admin". A named
+  // field left empty in user is cleared. When empty, every non-empty
+  // updatable field in user is updated.
   google.protobuf.FieldMask update_mask = 2 [(google.api.field_behavior) = OPTIONAL];
 }
 

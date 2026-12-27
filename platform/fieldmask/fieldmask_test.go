@@ -89,7 +89,6 @@ func TestResolve(t *testing.T) {
 		want  []string
 	}{
 		{"empty mask picks set updatable fields", nil, []string{"title", "tags"}},
-		{"star picks all updatable", []string{"*"}, []string{"title", "notes", "tags"}},
 		{"explicit", []string{"tags", "notes"}, []string{"notes", "tags"}},
 		{"duplicates removed", []string{"title", "title"}, []string{"title"}},
 	}
@@ -114,6 +113,7 @@ func TestResolveErrors(t *testing.T) {
 		{"etag"},     // concurrency check, not data
 		{"unmarked"}, // no behavior annotated
 		{"unknown"},  // no such field
+		{"*"},        // works only over gRPC, so refused everywhere
 		{"*", "title"},
 		{"title.text"}, // nested paths are not supported
 	} {

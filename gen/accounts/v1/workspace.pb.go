@@ -583,8 +583,8 @@ type UpdateWorkspaceRequest struct {
 	// The workspace to update, identified by name. Set etag to guard against
 	// overwriting someone else's change.
 	Workspace *Workspace `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
-	// Fields to update: "display_name", or "*". When empty, every non-empty
-	// updatable field in workspace is updated.
+	// Fields to update: "display_name". When empty, every non-empty updatable
+	// field in workspace is updated.
 	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1125,8 +1125,8 @@ type UpdateMemberRequest struct {
 	// The member to update, identified by name. Set etag to guard against
 	// overwriting someone else's change.
 	Member *Member `protobuf:"bytes,1,opt,name=member,proto3" json:"member,omitempty"`
-	// Fields to update: "role", or "*". When empty, every non-empty updatable
-	// field in member is updated.
+	// Fields to update: "role". When empty, every non-empty updatable field in
+	// member is updated.
 	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

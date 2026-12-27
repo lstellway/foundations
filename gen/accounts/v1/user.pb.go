@@ -512,9 +512,9 @@ type UpdateUserRequest struct {
 	// The user to update, identified by name. Set etag to guard against
 	// overwriting someone else's change.
 	User *User `protobuf:"bytes,1,opt,name=user,proto3" json:"user,omitempty"`
-	// Fields to update: any of "display_name", "email" and "admin", or "*"
-	// for all of them. When empty, every non-empty updatable field in user is
-	// updated.
+	// Fields to update: any of "display_name", "email" and "admin". A named
+	// field left empty in user is cleared. When empty, every non-empty
+	// updatable field in user is updated.
 	UpdateMask    *fieldmaskpb.FieldMask `protobuf:"bytes,2,opt,name=update_mask,json=updateMask,proto3" json:"update_mask,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
