@@ -45,7 +45,7 @@ platform/                    shared by all apps
   accounts/                  users, workspaces, API keys, sessions, signing in and access, as an API layer
     storage/                 its storage: interface, storagetest, memory, sqlite
     mcptools/                its MCP tools
-    pages/                   its browser pages: sign in, sign up, setup, your account
+    pages/                   its browser pages: sign in, sign up, setup, your account, keys and sessions
   auth/                      who is calling, carried from protocol to service
   errs/                      error model
   listing/                   List filters and order_by: parsing, matching, sorting
@@ -132,6 +132,9 @@ move them into a workspace: `pm-server adopt-projects -db pm.db -workspace works
   MCP) and ends 30 days after its last use. Signing in is not an API method:
   only the pages do it. Requests from other sites that would change
   something are refused, since browsers send cookies with them.
+- At `/account`, people change their name and password, create and delete
+  API keys (the secret is shown once), and sign out their other sessions.
+  Changing a password signs out every other session; API keys keep working.
 - Registration is closed by default: admins add people. With
   `-registration open`, anyone who can reach the server may sign up.
   `-passwords=false` turns passwords off.

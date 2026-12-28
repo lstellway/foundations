@@ -1,0 +1,7 @@
+{{define "account-nav"}}
+<nav class="tabs" aria-label="Your account">
+  <a href="/account"{{if eq . "profile"}} aria-current="page"{{end}}>Profile</a>
+  <a href="/account/keys"{{if eq . "keys"}} aria-current="page"{{end}}>API keys</a>
+  <a href="/account/sessions"{{if eq . "sessions"}} aria-current="page"{{end}}>Sessions</a>
+</nav>
+{{end}}

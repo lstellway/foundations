@@ -229,6 +229,89 @@ func (s *Service) SetPassword(ctx context.Context, user, password string) error 
 	return s.setPassword(ctx, user, password)
 }
 
+// HasPassword reports whether the caller has a password, so a page knows
+// whether to ask for the current one.
+func (s *Service) HasPassword(ctx context.Context) (bool, error) {
+	caller, err := auth.Require(ctx)
+	if err != nil {
+		return false, err
+	}
+	if err := requireUser(caller, "checking for a password"); err != nil {
+		return false, err
+	}
+	_, err = s.store.Passwords().Get(ctx, caller.User)
+	if errors.Is(err, storage.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("get password: %w", err)
+	}
+	return true, nil
+}
+
+// ChangePassword sets the caller's password to next. If they have a
+// password, current must match it; someone who only has their session
+// cannot lock them out. Every other session of theirs ends, so a password
+// changed because it leaked also signs out whoever used it. API keys keep
+// working.
+func (s *Service) ChangePassword(ctx context.Context, current, next string) error {
+	caller, err := auth.Require(ctx)
+	if err != nil {
+		return err
+	}
+	if err := requireUser(caller, "changing a password"); err != nil {
+		return err
+	}
+	if err := requireWrite(caller); err != nil {
+		return err
+	}
+	if s.cfg.PasswordsOff {
+		return errs.New(errs.FailedPrecondition, "signing in with a password is turned off")
+	}
+	user, err := s.store.Users().Get(ctx, caller.User)
+	if err != nil {
+		return notFound(err, "user", caller.User, "get user")
+	}
+	hash, err := s.store.Passwords().Get(ctx, caller.User)
+	if err != nil && !errors.Is(err, storage.ErrNotFound) {
+		return fmt.Errorf("get password: %w", err)
+	}
+	if hash != "" {
+		// Shares sign-in's limit, so guessing here is no faster than there.
+		if err := s.limits.allow(s.now(), emailLimit, "email:"+user.GetEmail()); err != nil {
+			return err
+		}
+		if len(current) > 4*MaxPasswordLength {
+			return errWrongCurrentPassword
+		}
+		ok, _, err := s.hasher.verify(ctx, hash, current)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return errWrongCurrentPassword
+		}
+	}
+	if err := checkPassword(next); err != nil {
+		return err
+	}
+	newHash, err := s.hasher.hash(ctx, next) // Slow: not inside the unit of work.
+	if err != nil {
+		return err
+	}
+	return s.store.Atomic(ctx, func(ctx context.Context) error {
+		if err := s.store.Passwords().Set(ctx, caller.User, newHash); err != nil {
+			return notFound(err, "user", caller.User, "set password")
+		}
+		if _, err := s.store.Sessions().DeleteForUser(ctx, caller.User, caller.Credential); err != nil {
+			return fmt.Errorf("end other sessions: %w", err)
+		}
+		return nil
+	})
+}
+
+var errWrongCurrentPassword = errs.New(errs.InvalidArgument, "the current password is wrong")
+
 func (s *Service) setPassword(ctx context.Context, user, password string) error {
 	hash, err := s.hasher.hash(ctx, password)
 	if err != nil {

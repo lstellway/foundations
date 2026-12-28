@@ -162,6 +162,9 @@ type Sessions interface {
 	// DeleteExpired removes every session whose expire_time is not after
 	// t, and returns how many it removed.
 	DeleteExpired(ctx context.Context, t time.Time) (int, error)
+	// DeleteForUser removes every session of user except the one named
+	// except, which may be empty, and returns how many it removed.
+	DeleteForUser(ctx context.Context, user, except string) (int, error)
 }
 
 // What List can filter and sort on. The service may allow less; every

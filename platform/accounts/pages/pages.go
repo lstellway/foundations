@@ -27,20 +27,26 @@ type Pages struct {
 	site *web.Site
 	acc  *accounts.Service
 
-	signIn, signUp, setup, message, account *template.Template
+	signIn, signUp, setup, message *template.Template
+	profile, keys, sessions        *template.Template
 }
 
 // New returns the account pages of site, on acc.
 func New(site *web.Site, acc *accounts.Service) *Pages {
 	page := func(name string) *template.Template { return web.Page(templates, "templates/"+name) }
+	accountPage := func(name string) *template.Template {
+		return web.Page(templates, "templates/"+name, "templates/account-nav.html")
+	}
 	return &Pages{
-		site:    site,
-		acc:     acc,
-		signIn:  page("sign-in.html"),
-		signUp:  page("sign-up.html"),
-		setup:   page("setup.html"),
-		message: page("message.html"),
-		account: page("account.html"),
+		site:     site,
+		acc:      acc,
+		signIn:   page("sign-in.html"),
+		signUp:   page("sign-up.html"),
+		setup:    page("setup.html"),
+		message:  page("message.html"),
+		profile:  accountPage("account.html"),
+		keys:     accountPage("account-keys.html"),
+		sessions: accountPage("account-sessions.html"),
 	}
 }
 
@@ -54,7 +60,14 @@ func (p *Pages) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /setup", p.getSetup)
 	mux.HandleFunc("POST /setup", p.postSetup)
 	mux.HandleFunc("POST /sign-out", p.postSignOut)
-	mux.HandleFunc("GET /account", p.getAccount)
+	mux.HandleFunc("GET /account", p.getProfile)
+	mux.HandleFunc("POST /account/name", p.postName)
+	mux.HandleFunc("POST /account/password", p.postPassword)
+	mux.HandleFunc("GET /account/keys", p.getKeys)
+	mux.HandleFunc("POST /account/keys", p.postKey)
+	mux.HandleFunc("POST /account/keys/{key}/delete", p.deleteKey)
+	mux.HandleFunc("GET /account/sessions", p.getSessions)
+	mux.HandleFunc("POST /account/sessions/{session}/delete", p.deleteSession)
 }
 
 // Me returns the signed-in user, or nil if the request has no valid
@@ -74,11 +87,16 @@ func (p *Pages) Me(w http.ResponseWriter, r *http.Request) *accountsv1.User {
 }
 
 // RequireMe returns the signed-in user, or sends the browser to sign in
-// and returns nil.
-func (p *Pages) RequireMe(w http.ResponseWriter, r *http.Request) *accountsv1.User {
+// and returns nil. After signing in, the browser comes back to the page
+// it asked for; after a form post, to back, the page the form is on.
+func (p *Pages) RequireMe(w http.ResponseWriter, r *http.Request, back string) *accountsv1.User {
 	me := p.Me(w, r)
 	if me == nil {
-		http.Redirect(w, r, "/sign-in?next="+url.QueryEscape(r.URL.RequestURI()), http.StatusSeeOther)
+		next := r.URL.RequestURI()
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			next = back
+		}
+		http.Redirect(w, r, "/sign-in?next="+url.QueryEscape(next), http.StatusSeeOther)
 	}
 	return me
 }
@@ -207,18 +225,6 @@ func (p *Pages) postSignOut(w http.ResponseWriter, r *http.Request) {
 	}
 	p.site.ClearSession(w)
 	http.Redirect(w, r, "/sign-in", http.StatusSeeOther)
-}
-
-type accountData struct {
-	User *accountsv1.User
-}
-
-func (p *Pages) getAccount(w http.ResponseWriter, r *http.Request) {
-	me := p.RequireMe(w, r)
-	if me == nil {
-		return
-	}
-	web.Render(w, r, p.account, http.StatusOK, p.View(me, "Your account", accountData{User: me}))
 }
 
 // showMessage renders a page that only says something, such as why a link

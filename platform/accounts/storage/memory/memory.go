@@ -446,3 +446,16 @@ func (s sessions) DeleteExpired(ctx context.Context, t time.Time) (int, error) {
 	}
 	return n, nil
 }
+
+func (s sessions) DeleteForUser(ctx context.Context, user, except string) (int, error) {
+	defer s.db.Lock(ctx)()
+	n := 0
+	for name := range s.d.sessions {
+		if name != except && storage.Parent(name, "sessions") == user {
+			delete(s.d.sessions, name)
+			delete(s.d.sessHashes, name)
+			n++
+		}
+	}
+	return n, nil
+}

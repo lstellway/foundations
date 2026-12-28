@@ -191,9 +191,14 @@ account pages in `platform/accounts/pages`; an app's own pages under its
 - The whole server sits behind `http.CrossOriginProtection`: session cookies
   authenticate the API too, and browsers send cookies with requests other
   sites start. Pages also get `web.Headers` (CSP, no referrer, no caching).
-- Signing in, signing up and setup are service methods only the pages call,
-  never RPCs. They have no caller to check, so `TestSignInAccess` in
-  accounts' `authz_test.go` covers them instead of the RPC table.
+- A page that needs someone signed in starts with `RequireMe(w, r, back)`;
+  `back` is where a form post returns after signing in. After a change
+  works, redirect with `?done=<what>` and show the fixed text `notices`
+  holds for it: a link can't put its own words on the page. Show a secret
+  (a new API key) in the response itself, never in an address.
+- Signing in, signing up, setup and changing a password are service methods
+  only the pages call, never RPCs. Being outside the protos, they are not in
+  the RPC table: `TestSignInAccess` in accounts' `authz_test.go` covers them.
 
 ## CI
 

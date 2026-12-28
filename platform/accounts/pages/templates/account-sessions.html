@@ -1,0 +1,27 @@
+{{define "title"}}Sessions{{end}}
+{{define "content"}}
+<h1>Your account</h1>
+{{template "account-nav" "sessions"}}
+<section>
+<h2>Where you're signed in</h2>
+<p class="muted">A session ends 30 days after it was last used, or when you sign it out.</p>
+{{if .Data.Sessions}}
+<table>
+  <thead><tr><th scope="col">Device</th><th scope="col">Signed in</th><th scope="col">Last used</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+  <tbody>
+  {{range .Data.Sessions}}
+  <tr>
+    <td><span title="{{.UserAgent}}">{{device .UserAgent}}</span>{{if .Current}} <span class="badge">This browser</span>{{end}}</td>
+    <td>{{date .CreateTime}}</td>
+    <td>{{if .Current}}now{{else}}{{ago .LastUseTime}}{{end}}</td>
+    <td>{{if .Current}}<form method="post" action="/sign-out"><button type="submit" class="secondary">Sign out</button></form>{{else}}<form method="post" action="/account/sessions/{{.ID}}/delete"><button type="submit" class="secondary" aria-label="Sign out {{device .UserAgent}}, last used {{ago .LastUseTime}}">Sign out</button></form>{{end}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else if not .Data.Paged}}
+<p>You have no sessions. You're using an API key.</p>
+{{end}}
+<p class="pages">{{if .Data.Paged}}<a href="/account/sessions">Most recent</a>{{end}} {{with .Data.Next}}<a href="/account/sessions?page={{.}}">More</a>{{end}}</p>
+</section>
+{{end}}

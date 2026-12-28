@@ -71,7 +71,8 @@ comes next and why. Update it when a decision changes or a stage ships.
 1. ~~Password sign-in: settings, sessions, passwords, first-admin setup
    link, sign-in, sign-up and sign-out pages, session cookies on the API.~~
    Done.
-2. Your account: API keys, sessions, display name and password pages.
+2. ~~Your account: API keys, sessions, display name and password pages.~~
+   Done.
 3. Invites and the workspace members page.
 4. Admin users page, reset links and `pm-server reset-link`.
 5. Outside providers (OpenID Connect).

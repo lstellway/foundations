@@ -68,15 +68,18 @@ type View struct {
 	Me *Me
 	// Error is a message to show above the page's form.
 	Error string
+	// Notice says that something worked, such as "Your name is saved."
+	Notice string
 	// Data is the page's own data.
 	Data any
 }
 
-// Page parses the template file name in fsys, together with the layout. The
-// file defines "content", and may define "title".
-func Page(fsys fs.FS, name string) *template.Template {
-	t := template.Must(template.New("layout.html").ParseFS(layout, "templates/layout.html"))
-	return template.Must(t.ParseFS(fsys, name))
+// Page parses the template files names in fsys, together with the layout
+// and Funcs. One file defines "content", and may define "title"; the rest
+// hold templates it shares with other pages.
+func Page(fsys fs.FS, names ...string) *template.Template {
+	t := template.Must(template.New("layout.html").Funcs(Funcs).ParseFS(layout, "templates/layout.html"))
+	return template.Must(t.ParseFS(fsys, names...))
 }
 
 // Render writes a page with status.

@@ -46,6 +46,7 @@ func Run(t *testing.T, newStore func(t *testing.T) storage.Store) {
 		"SessionList":          testSessionList,
 		"SessionTouch":         testSessionTouch,
 		"SessionDeleteExpired": testSessionDeleteExpired,
+		"SessionDeleteForUser": testSessionDeleteForUser,
 		"NotFound":             testNotFound,
 		"NoAliasing":           testNoAliasing,
 		"AtomicCommit":         testAtomicCommit,
@@ -534,6 +535,30 @@ func testSessionDeleteExpired(t *testing.T, s storage.Store) {
 	assertEqual(t, names(got), []string{session(1, 3).GetName()})
 	_, err = s.Sessions().GetBySecretHash(ctx, sessionHash(1, 1))
 	assertErr(t, err, storage.ErrNotFound)
+}
+
+func testSessionDeleteForUser(t *testing.T, s storage.Store) {
+	ctx := t.Context()
+	setup(t, s)
+	for n := 1; n <= 3; n++ {
+		must(t, s.Sessions().Create(ctx, session(1, n), sessionHash(1, n)))
+	}
+	must(t, s.Sessions().Create(ctx, session(2, 1), sessionHash(2, 1)))
+	all := listing.Query{Order: byName(storage.SessionSchema), Limit: 10}
+
+	n, err := s.Sessions().DeleteForUser(ctx, user(1).GetName(), session(1, 2).GetName())
+	must(t, err)
+	assertEqual(t, n, 2)
+	got := get[[]*accountsv1.Session](t)(s.Sessions().List(ctx, user(1).GetName(), all))
+	assertEqual(t, names(got), []string{session(1, 2).GetName()})
+	_, err = s.Sessions().GetBySecretHash(ctx, sessionHash(1, 1))
+	assertErr(t, err, storage.ErrNotFound)
+
+	n, err = s.Sessions().DeleteForUser(ctx, user(1).GetName(), "")
+	must(t, err)
+	assertEqual(t, n, 1)
+	got = get[[]*accountsv1.Session](t)(s.Sessions().List(ctx, user(2).GetName(), all))
+	assertEqual(t, names(got), []string{session(2, 1).GetName()}) // Other users' stay.
 }
 
 func testNotFound(t *testing.T, s storage.Store) {

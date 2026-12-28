@@ -180,7 +180,8 @@ func TestAccess(t *testing.T) {
 // not in the API. Signing in, signing up and setting up are how a caller
 // gets credentials, so they need none; their own rules (open registration,
 // a setup secret, passwords on) are tested in signin_test.go. Setting
-// passwords and starting setup are for the server's own tools only.
+// passwords and starting setup are for the server's own tools only;
+// changing a password is for its owner only.
 func TestSignInAccess(t *testing.T) {
 	f := newFixture(t)
 	admin := f.withPassword("admin@example.com", true)
@@ -210,6 +211,13 @@ func TestSignInAccess(t *testing.T) {
 			_, err := f.s.StartSetup(ctx)
 			return err
 		}, errs.Unauthenticated},
+		{"HasPassword", func(ctx context.Context) error {
+			_, err := f.s.HasPassword(ctx)
+			return err
+		}, errs.Unauthenticated},
+		{"ChangePassword", func(ctx context.Context) error {
+			return f.s.ChangePassword(ctx, goodPassword, "another good password")
+		}, errs.Unauthenticated},
 	} {
 		if err := c.call(anonymous); errs.CodeOf(err) != c.want && !(c.want == errs.Internal && err == nil) {
 			t.Errorf("%s without credentials: %v, want %v", c.name, err, c.want)
@@ -222,6 +230,17 @@ func TestSignInAccess(t *testing.T) {
 	}
 	if _, err := f.s.StartSetup(f.as(admin)); errs.CodeOf(err) != errs.PermissionDenied {
 		t.Errorf("StartSetup as admin: %v, want permission_denied", err)
+	}
+	// Passwords are changed by their owner, never by the server's tools or
+	// with a read-only key.
+	if err := f.s.ChangePassword(f.system(), "", goodPassword); errs.CodeOf(err) != errs.FailedPrecondition {
+		t.Errorf("ChangePassword as system: %v, want failed_precondition", err)
+	}
+	if _, err := f.s.HasPassword(f.system()); errs.CodeOf(err) != errs.FailedPrecondition {
+		t.Errorf("HasPassword as system: %v, want failed_precondition", err)
+	}
+	if err := f.s.ChangePassword(f.readOnly(admin), goodPassword, "another good password"); errs.CodeOf(err) != errs.PermissionDenied {
+		t.Errorf("ChangePassword with a read-only key: %v, want permission_denied", err)
 	}
 }
 

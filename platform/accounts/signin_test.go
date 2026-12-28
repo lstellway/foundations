@@ -352,3 +352,70 @@ func TestSetUpNeedsNoUsers(t *testing.T) {
 	_, err = f.s.SetUp(t.Context(), secret, "Late", "late@example.com", goodPassword, browser)
 	wantCode(t, err, errs.FailedPrecondition)
 }
+
+func TestChangePassword(t *testing.T) {
+	f := newFixture(t)
+	f.withPassword("ana@example.com", false)
+	const newPassword = "a brand new password"
+	here, _ := f.s.SignIn(t.Context(), "ana@example.com", goodPassword, browser)
+	elsewhere, _ := f.s.SignIn(t.Context(), "ana@example.com", goodPassword, Client{Address: "192.0.2.2"})
+	ctx, err := f.signedIn(here)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if has := must[bool](t)(f.s.HasPassword(ctx)); !has {
+		t.Error("HasPassword = false, want true")
+	}
+
+	wantCode(t, f.s.ChangePassword(ctx, "wrong password", newPassword), errs.InvalidArgument)
+	wantCode(t, f.s.ChangePassword(ctx, "", newPassword), errs.InvalidArgument)
+	wantCode(t, f.s.ChangePassword(ctx, goodPassword, "short"), errs.InvalidArgument)
+	if _, err := f.s.SignIn(t.Context(), "ana@example.com", goodPassword, browser); err != nil {
+		t.Fatalf("after failed changes, the old password: %v", err)
+	}
+
+	if err := f.s.ChangePassword(ctx, goodPassword, newPassword); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.SignIn(t.Context(), "ana@example.com", goodPassword, browser); errs.CodeOf(err) != errs.Unauthenticated {
+		t.Errorf("old password after the change: %v, want unauthenticated", err)
+	}
+	if _, err := f.s.SignIn(t.Context(), "ana@example.com", newPassword, browser); err != nil {
+		t.Errorf("new password: %v", err)
+	}
+	// The session that changed it stays; the others end.
+	if _, err := f.signedIn(here); err != nil {
+		t.Errorf("the session that changed the password: %v", err)
+	}
+	_, err = f.signedIn(elsewhere)
+	wantCode(t, err, errs.Unauthenticated)
+}
+
+func TestChangePasswordLimits(t *testing.T) {
+	f := newFixture(t)
+	ana := f.withPassword("ana@example.com", false)
+	for range emailLimit.burst {
+		wantCode(t, f.s.ChangePassword(f.as(ana), "wrong password", "a brand new password"), errs.InvalidArgument)
+	}
+	// Guesses here count toward sign-in's limit, and the other way round.
+	wantCode(t, f.s.ChangePassword(f.as(ana), goodPassword, "a brand new password"), errs.ResourceExhausted)
+	_, err := f.s.SignIn(t.Context(), "ana@example.com", goodPassword, browser)
+	wantCode(t, err, errs.ResourceExhausted)
+}
+
+func TestSetFirstPassword(t *testing.T) {
+	f := newFixture(t)
+	ana := f.createUser("ana@example.com", false) // As create-user makes them: no password.
+	if has := must[bool](t)(f.s.HasPassword(f.as(ana))); has {
+		t.Error("HasPassword = true, want false")
+	}
+	if err := f.s.ChangePassword(f.as(ana), "", goodPassword); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.SignIn(t.Context(), "ana@example.com", goodPassword, browser); err != nil {
+		t.Errorf("signing in with the first password: %v", err)
+	}
+
+	f.s.cfg.PasswordsOff = true
+	wantCode(t, f.s.ChangePassword(f.as(ana), goodPassword, "a brand new password"), errs.FailedPrecondition)
+}

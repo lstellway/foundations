@@ -1,9 +1,37 @@
 {{define "title"}}Your account{{end}}
 {{define "content"}}
 <h1>Your account</h1>
+{{template "account-nav" "profile"}}
+<section>
+<h2>Profile</h2>
 <dl class="facts">
-  <dt>Name</dt><dd>{{.Data.User.DisplayName}}</dd>
-  <dt>Email</dt><dd>{{.Data.User.Email}}</dd>
+  <dt>Email</dt><dd>{{.Data.User.Email}} <small class="muted">Ask an admin to change it.</small></dd>
   {{if .Data.User.Admin}}<dt>Role</dt><dd>Admin</dd>{{end}}
 </dl>
+<form class="stack" method="post" action="/account/name">
+  <label>Name
+    <input type="text" name="display_name" value="{{.Data.DisplayName}}" autocomplete="name" maxlength="200" required>
+  </label>
+  <div><button type="submit">Save name</button></div>
+</form>
+</section>
+{{if .Data.Passwords}}
+<section>
+<h2>{{if .Data.HasPassword}}Change your password{{else}}Set a password{{end}}</h2>
+<form class="stack" method="post" action="/account/password">
+  <input type="email" name="email" value="{{.Data.User.Email}}" autocomplete="username" hidden>
+  {{if .Data.HasPassword}}
+  <label>Current password
+    <input type="password" name="current_password" autocomplete="current-password" required>
+  </label>
+  {{else}}
+  <p class="muted">You don't have a password yet. Set one to sign in with your email.</p>
+  {{end}}
+  <label>New password <small>At least {{.Data.MinPassword}} characters. Saving it signs out your other sessions.</small>
+    <input type="password" name="new_password" autocomplete="new-password" minlength="{{.Data.MinPassword}}" required>
+  </label>
+  <div><button type="submit">Save password</button></div>
+</form>
+</section>
+{{end}}
 {{end}}

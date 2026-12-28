@@ -9,6 +9,8 @@
   --accent-text: #ffffff;
   --error-bg: #fdecec;
   --error-text: #8a1c1c;
+  --notice-bg: #e8f5ec;
+  --notice-text: #1d5c32;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   line-height: 1.5;
 }
@@ -23,6 +25,8 @@
     --accent-text: #0f1116;
     --error-bg: #3a1d1d;
     --error-text: #f4b4b4;
+    --notice-bg: #1b3324;
+    --notice-text: #a9e2bb;
   }
 }
 * { box-sizing: border-box; }
@@ -56,3 +60,24 @@ button.link { padding: 0; border: 0; background: none; color: var(--accent); tex
 dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: .5rem 1.5rem; }
 dl.facts dt { color: var(--muted); }
 dl.facts dd { margin: 0; }
+h2 { font-size: 1.125rem; margin: 0 0 .75rem; }
+section { margin: 0 0 2.5rem; }
+.notice { padding: .75rem 1rem; border-radius: 6px; background: var(--notice-bg); color: var(--notice-text); }
+nav.tabs { display: flex; gap: 1.25rem; margin: 0 0 1.5rem; border-bottom: 1px solid var(--border); }
+nav.tabs a { padding: .5rem 0; color: var(--muted); text-decoration: none; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+nav.tabs a[aria-current="page"] { color: var(--text); border-bottom-color: var(--accent); }
+select { font: inherit; color: inherit; background: var(--bg); padding: .5rem .625rem; border: 1px solid var(--border); border-radius: 6px; }
+label.check { display: block; font-weight: 500; }
+label.check small { display: block; margin-left: 1.5rem; }
+button.secondary { padding: .25rem .75rem; background: none; color: var(--accent); }
+table { width: 100%; border-collapse: collapse; margin: 0 0 1rem; }
+th, td { text-align: left; padding: .5rem .75rem .5rem 0; border-bottom: 1px solid var(--border); vertical-align: middle; }
+th { font-weight: 500; color: var(--muted); }
+td form { margin: 0; }
+.badge { display: inline-block; padding: 0 .5rem; border-radius: 999px; font-size: .8125rem; background: var(--panel); border: 1px solid var(--border); }
+.callout { padding: 1rem 1.25rem; border: 1px solid var(--accent); border-radius: 8px; background: var(--panel); }
+input.secret { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; }
+.pages a + a { margin-left: 1rem; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+main:has(table) { max-width: 52rem; }

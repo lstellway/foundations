@@ -480,6 +480,18 @@ func (s sessions) Delete(ctx context.Context, name string) error {
 	return sqlitedb.ExpectOneRow(res, storage.ErrNotFound)
 }
 
+func (s sessions) DeleteForUser(ctx context.Context, user, except string) (int, error) {
+	res, err := s.db.Q(ctx).ExecContext(ctx, `DELETE FROM sessions WHERE user_name = ? AND name != ?`, user, except)
+	if err != nil {
+		return 0, fmt.Errorf("delete user's sessions: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("delete user's sessions: %w", err)
+	}
+	return int(n), nil
+}
+
 func (s sessions) DeleteExpired(ctx context.Context, t time.Time) (int, error) {
 	res, err := s.db.Q(ctx).ExecContext(ctx, `DELETE FROM sessions WHERE expire_time <= ?`, t.UnixNano())
 	if err != nil {
