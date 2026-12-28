@@ -24,6 +24,10 @@ import (
 
 var epoch = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 
+// testArgon makes password hashing fast in tests. Production settings are
+// tested once, in TestDefaultArgon.
+var testArgon = argonParams{time: 1, memory: 64, threads: 1}
+
 type fixture struct {
 	t       *testing.T
 	s       *Service
@@ -37,8 +41,9 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.s = New(memory.New(new(memdb.DB)), pager, f.content)
+	f.s = New(memory.New(new(memdb.DB)), pager, Config{}, f.content)
 	f.s.now = func() time.Time { return f.now }
+	f.s.hasher = newHasher(testArgon)
 	return f
 }
 

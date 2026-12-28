@@ -98,6 +98,16 @@ func (s *Service) CreateUser(ctx context.Context, req *accountsv1.CreateUserRequ
 	if in == nil {
 		return nil, errs.New(errs.InvalidArgument, "user is required")
 	}
+	user, err := s.createUser(ctx, in.GetDisplayName(), in.GetEmail(), in.GetAdmin())
+	if err != nil {
+		return nil, err
+	}
+	return &accountsv1.CreateUserResponse{User: user}, nil
+}
+
+// createUser creates an active user with a personal workspace they own,
+// after the caller's right to do so has been checked.
+func (s *Service) createUser(ctx context.Context, displayName, email string, admin bool) (*accountsv1.User, error) {
 	userID, err := uuid.NewV7() // Time-ordered, so listing by name lists oldest first.
 	if err != nil {
 		return nil, fmt.Errorf("new user id: %w", err)
@@ -105,9 +115,9 @@ func (s *Service) CreateUser(ctx context.Context, req *accountsv1.CreateUserRequ
 	now := timestamppb.New(s.now())
 	user := &accountsv1.User{
 		Name:        "users/" + userID.String(),
-		DisplayName: in.GetDisplayName(),
-		Email:       normalizeEmail(in.GetEmail()),
-		Admin:       in.GetAdmin(),
+		DisplayName: displayName,
+		Email:       normalizeEmail(email),
+		Admin:       admin,
 		State:       accountsv1.User_STATE_ACTIVE,
 		CreateTime:  now,
 		UpdateTime:  now,
@@ -116,7 +126,6 @@ func (s *Service) CreateUser(ctx context.Context, req *accountsv1.CreateUserRequ
 	if err := validation.Check("user", user); err != nil {
 		return nil, err
 	}
-
 	err = s.store.Atomic(ctx, func(ctx context.Context) error {
 		err := s.store.Users().Create(ctx, user)
 		if errors.Is(err, storage.ErrAlreadyExists) {
@@ -131,7 +140,7 @@ func (s *Service) CreateUser(ctx context.Context, req *accountsv1.CreateUserRequ
 	if err != nil {
 		return nil, err
 	}
-	return &accountsv1.CreateUserResponse{User: user}, nil
+	return user, nil
 }
 
 func (s *Service) UpdateUser(ctx context.Context, req *accountsv1.UpdateUserRequest) (*accountsv1.UpdateUserResponse, error) {

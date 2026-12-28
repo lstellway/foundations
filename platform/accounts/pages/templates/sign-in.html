@@ -1,0 +1,21 @@
+{{define "title"}}Sign in{{end}}
+{{define "content"}}
+<div class="narrow">
+<h1>Sign in to {{.Site.Name}}</h1>
+{{if .Data.Options.Passwords}}
+<form class="stack" method="post" action="/sign-in">
+  <input type="hidden" name="next" value="{{.Data.Next}}">
+  <label>Email
+    <input type="email" name="email" value="{{.Data.Email}}" autocomplete="username" required autofocus>
+  </label>
+  <label>Password
+    <input type="password" name="password" autocomplete="current-password" required>
+  </label>
+  <button type="submit">Sign in</button>
+</form>
+{{else}}
+<p class="muted">Signing in with a password is turned off on this server.</p>
+{{end}}
+{{if .Data.Options.SignUp}}<p>No account yet? <a href="/sign-up">Sign up</a>.</p>{{end}}
+</div>
+{{end}}

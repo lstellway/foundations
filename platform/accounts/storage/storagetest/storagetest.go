@@ -27,25 +27,30 @@ import (
 // Run runs the suite. newStore must return an empty store.
 func Run(t *testing.T, newStore func(t *testing.T) storage.Store) {
 	tests := map[string]func(*testing.T, storage.Store){
-		"Users":               testUsers,
-		"UserEmailUnique":     testUserEmailUnique,
-		"UserList":            testUserList,
-		"CountActiveAdmins":   testCountActiveAdmins,
-		"Workspaces":          testWorkspaces,
-		"Members":             testMembers,
-		"MemberList":          testMemberList,
-		"MemberReferences":    testMemberReferences,
-		"ListByMember":        testListByMember,
-		"WorkspaceDelete":     testWorkspaceDelete,
-		"APIKeys":             testAPIKeys,
-		"APIKeyList":          testAPIKeyList,
-		"APIKeyReferences":    testAPIKeyReferences,
-		"APIKeySetLastUse":    testAPIKeySetLastUse,
-		"NotFound":            testNotFound,
-		"NoAliasing":          testNoAliasing,
-		"AtomicCommit":        testAtomicCommit,
-		"AtomicRollback":      testAtomicRollback,
-		"AtomicRollbackPanic": testAtomicRollbackPanic,
+		"Users":                testUsers,
+		"UserEmailUnique":      testUserEmailUnique,
+		"UserList":             testUserList,
+		"CountActiveAdmins":    testCountActiveAdmins,
+		"Workspaces":           testWorkspaces,
+		"Members":              testMembers,
+		"MemberList":           testMemberList,
+		"MemberReferences":     testMemberReferences,
+		"ListByMember":         testListByMember,
+		"WorkspaceDelete":      testWorkspaceDelete,
+		"APIKeys":              testAPIKeys,
+		"APIKeyList":           testAPIKeyList,
+		"APIKeyReferences":     testAPIKeyReferences,
+		"APIKeySetLastUse":     testAPIKeySetLastUse,
+		"Passwords":            testPasswords,
+		"Sessions":             testSessions,
+		"SessionList":          testSessionList,
+		"SessionTouch":         testSessionTouch,
+		"SessionDeleteExpired": testSessionDeleteExpired,
+		"NotFound":             testNotFound,
+		"NoAliasing":           testNoAliasing,
+		"AtomicCommit":         testAtomicCommit,
+		"AtomicRollback":       testAtomicRollback,
+		"AtomicRollbackPanic":  testAtomicRollbackPanic,
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) { test(t, newStore(t)) })
@@ -107,6 +112,20 @@ func apiKey(u, k int) *accountsv1.ApiKey {
 }
 
 func hash(u, k int) string { return fmt.Sprintf("hash-%d-%d", u, k) }
+
+// session returns session n of user(u).
+func session(u, n int) *accountsv1.Session {
+	return &accountsv1.Session{
+		Name:        fmt.Sprintf("%s/sessions/%03d", user(u).GetName(), n),
+		UserAgent:   fmt.Sprintf("Browser %d", n),
+		CreateTime:  ts(n),
+		LastUseTime: ts(100 + n),
+		ExpireTime:  ts(1000 + n),
+		Etag:        fmt.Sprintf("etag-%d-%d", u, n),
+	}
+}
+
+func sessionHash(u, n int) string { return fmt.Sprintf("session-hash-%d-%d", u, n) }
 
 func must(t *testing.T, err error) {
 	t.Helper()
@@ -437,22 +456,107 @@ func testAPIKeySetLastUse(t *testing.T, s storage.Store) {
 	assertEqual(t, get[*accountsv1.ApiKey](t)(s.APIKeys().Get(ctx, k.Name)), want)
 }
 
+func testPasswords(t *testing.T, s storage.Store) {
+	ctx := t.Context()
+	setup(t, s)
+	u := user(1).GetName()
+	_, err := s.Passwords().Get(ctx, u)
+	assertErr(t, err, storage.ErrNotFound)
+	must(t, s.Passwords().Set(ctx, u, "first"))
+	must(t, s.Passwords().Set(ctx, u, "second"))
+	assertEqual(t, get[string](t)(s.Passwords().Get(ctx, u)), "second")
+	_, err = s.Passwords().Get(ctx, user(2).GetName())
+	assertErr(t, err, storage.ErrNotFound)
+	assertErr(t, s.Passwords().Set(ctx, user(9).GetName(), "x"), storage.ErrNotFound)
+}
+
+func testSessions(t *testing.T, s storage.Store) {
+	ctx := t.Context()
+	setup(t, s)
+	sess := session(1, 1)
+	must(t, s.Sessions().Create(ctx, sess, sessionHash(1, 1)))
+	assertErr(t, s.Sessions().Create(ctx, sess, sessionHash(1, 9)), storage.ErrAlreadyExists)
+	assertErr(t, s.Sessions().Create(ctx, session(1, 2), sessionHash(1, 1)), storage.ErrAlreadyExists)
+	assertErr(t, s.Sessions().Create(ctx, session(9, 1), sessionHash(9, 1)), storage.ErrNotFound)
+	assertEqual(t, get[*accountsv1.Session](t)(s.Sessions().Get(ctx, sess.Name)), sess)
+	assertEqual(t, get[*accountsv1.Session](t)(s.Sessions().GetBySecretHash(ctx, sessionHash(1, 1))), sess)
+
+	must(t, s.Sessions().Delete(ctx, sess.Name))
+	_, err := s.Sessions().GetBySecretHash(ctx, sessionHash(1, 1))
+	assertErr(t, err, storage.ErrNotFound)
+}
+
+func testSessionList(t *testing.T, s storage.Store) {
+	ctx := t.Context()
+	setup(t, s)
+	var sessions []*accountsv1.Session
+	for n := range 8 {
+		sess := session(1, n+1)
+		sess.UserAgent = []string{"Firefox", "Safari", "firefox", ""}[n%4]
+		sess.CreateTime = ts(n / 2)
+		sess.LastUseTime = ts(10 - n/3)
+		sess.ExpireTime = ts(100 + n%3)
+		sessions = append(sessions, sess)
+	}
+	for _, i := range []int{3, 0, 5, 7, 1, 6, 2, 4} {
+		must(t, s.Sessions().Create(ctx, sessions[i], sessionHash(1, i+1)))
+	}
+	must(t, s.Sessions().Create(ctx, session(2, 1), sessionHash(2, 1))) // Never listed.
+	listingtest.Check(t, storage.SessionSchema, sessions, func(q listing.Query) ([]*accountsv1.Session, error) {
+		return s.Sessions().List(ctx, user(1).GetName(), q)
+	})
+}
+
+func testSessionTouch(t *testing.T, s storage.Store) {
+	ctx := t.Context()
+	setup(t, s)
+	sess := session(1, 1)
+	must(t, s.Sessions().Create(ctx, sess, sessionHash(1, 1)))
+	used, expire := epoch.Add(time.Hour), epoch.Add(30*24*time.Hour)
+	must(t, s.Sessions().Touch(ctx, sess.Name, used, expire))
+	want := proto.CloneOf(sess)
+	want.LastUseTime, want.ExpireTime = timestamppb.New(used), timestamppb.New(expire)
+	assertEqual(t, get[*accountsv1.Session](t)(s.Sessions().Get(ctx, sess.Name)), want)
+}
+
+func testSessionDeleteExpired(t *testing.T, s storage.Store) {
+	ctx := t.Context()
+	setup(t, s)
+	for n := 1; n <= 3; n++ {
+		must(t, s.Sessions().Create(ctx, session(1, n), sessionHash(1, n)))
+	}
+	// Sessions 1 and 2 expire at or before this time; session 3 after it.
+	n, err := s.Sessions().DeleteExpired(ctx, session(1, 2).GetExpireTime().AsTime())
+	must(t, err)
+	assertEqual(t, n, 2)
+	got := get[[]*accountsv1.Session](t)(s.Sessions().List(ctx, user(1).GetName(),
+		listing.Query{Order: byName(storage.SessionSchema), Limit: 10}))
+	assertEqual(t, names(got), []string{session(1, 3).GetName()})
+	_, err = s.Sessions().GetBySecretHash(ctx, sessionHash(1, 1))
+	assertErr(t, err, storage.ErrNotFound)
+}
+
 func testNotFound(t *testing.T, s storage.Store) {
 	ctx := t.Context()
 	setup(t, s)
 	for desc, err := range map[string]error{
-		"get user":         second(s.Users().Get(ctx, "users/missing")),
-		"update user":      s.Users().Update(ctx, user(9)),
-		"get workspace":    second(s.Workspaces().Get(ctx, "workspaces/missing")),
-		"update workspace": s.Workspaces().Update(ctx, workspace(9)),
-		"delete workspace": s.Workspaces().Delete(ctx, "workspaces/missing"),
-		"get member":       second(s.Members().Get(ctx, member(1, 1, 0).GetName())),
-		"update member":    s.Members().Update(ctx, member(1, 1, accountsv1.Member_ROLE_OWNER)),
-		"delete member":    s.Members().Delete(ctx, member(1, 1, 0).GetName()),
-		"get key":          second(s.APIKeys().Get(ctx, apiKey(1, 1).GetName())),
-		"get key by hash":  second(s.APIKeys().GetBySecretHash(ctx, hash(1, 1))),
-		"set key last use": s.APIKeys().SetLastUseTime(ctx, apiKey(1, 1).GetName(), epoch),
-		"delete key":       s.APIKeys().Delete(ctx, apiKey(1, 1).GetName()),
+		"get user":            second(s.Users().Get(ctx, "users/missing")),
+		"update user":         s.Users().Update(ctx, user(9)),
+		"get workspace":       second(s.Workspaces().Get(ctx, "workspaces/missing")),
+		"update workspace":    s.Workspaces().Update(ctx, workspace(9)),
+		"delete workspace":    s.Workspaces().Delete(ctx, "workspaces/missing"),
+		"get member":          second(s.Members().Get(ctx, member(1, 1, 0).GetName())),
+		"update member":       s.Members().Update(ctx, member(1, 1, accountsv1.Member_ROLE_OWNER)),
+		"delete member":       s.Members().Delete(ctx, member(1, 1, 0).GetName()),
+		"get key":             second(s.APIKeys().Get(ctx, apiKey(1, 1).GetName())),
+		"get key by hash":     second(s.APIKeys().GetBySecretHash(ctx, hash(1, 1))),
+		"set key last use":    s.APIKeys().SetLastUseTime(ctx, apiKey(1, 1).GetName(), epoch),
+		"delete key":          s.APIKeys().Delete(ctx, apiKey(1, 1).GetName()),
+		"get password":        second(s.Passwords().Get(ctx, user(1).GetName())),
+		"get session":         second(s.Sessions().Get(ctx, session(1, 1).GetName())),
+		"get session by hash": second(s.Sessions().GetBySecretHash(ctx, sessionHash(1, 1))),
+		"touch session":       s.Sessions().Touch(ctx, session(1, 1).GetName(), epoch, epoch),
+		"delete session":      s.Sessions().Delete(ctx, session(1, 1).GetName()),
 	} {
 		if !errors.Is(err, storage.ErrNotFound) {
 			t.Errorf("%s: error = %v, want ErrNotFound", desc, err)
@@ -479,6 +583,13 @@ func testNoAliasing(t *testing.T, s storage.Store) {
 	gotKey := get[*accountsv1.ApiKey](t)(s.APIKeys().Get(ctx, apiKey(1, 1).GetName()))
 	gotKey.ExpireTime.Seconds++
 	assertEqual(t, get[*accountsv1.ApiKey](t)(s.APIKeys().Get(ctx, apiKey(1, 1).GetName())), apiKey(1, 1))
+
+	sess := session(1, 1)
+	must(t, s.Sessions().Create(ctx, sess, sessionHash(1, 1)))
+	sess.ExpireTime.Seconds++
+	gotSession := get[*accountsv1.Session](t)(s.Sessions().GetBySecretHash(ctx, sessionHash(1, 1)))
+	gotSession.ExpireTime.Seconds++
+	assertEqual(t, get[*accountsv1.Session](t)(s.Sessions().Get(ctx, session(1, 1).GetName())), session(1, 1))
 }
 
 func testAtomicCommit(t *testing.T, s storage.Store) {
@@ -507,6 +618,8 @@ func testAtomicRollback(t *testing.T, s storage.Store) {
 		must(t, s.Users().Update(ctx, changed))
 		must(t, s.Workspaces().Delete(ctx, workspace(1).GetName()))
 		must(t, s.APIKeys().Create(ctx, apiKey(1, 1), hash(1, 1)))
+		must(t, s.Passwords().Set(ctx, user(1).GetName(), "hash"))
+		must(t, s.Sessions().Create(ctx, session(1, 1), sessionHash(1, 1)))
 		return errBoom
 	})
 	assertErr(t, err, errBoom)
@@ -544,5 +657,9 @@ func checkRolledBack(t *testing.T, s storage.Store) {
 	get[*accountsv1.Workspace](t)(s.Workspaces().Get(ctx, workspace(1).GetName()))
 	get[*accountsv1.Member](t)(s.Members().Get(ctx, member(1, 1, 0).GetName()))
 	_, err = s.APIKeys().Get(ctx, apiKey(1, 1).GetName())
+	assertErr(t, err, storage.ErrNotFound)
+	_, err = s.Passwords().Get(ctx, user(1).GetName())
+	assertErr(t, err, storage.ErrNotFound)
+	_, err = s.Sessions().Get(ctx, session(1, 1).GetName())
 	assertErr(t, err, storage.ErrNotFound)
 }

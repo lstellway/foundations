@@ -8,7 +8,7 @@ The first app, `pm`, is a small project management service that serves as the pi
 Each app has three layers, and each layer can be understood and tested on its own:
 
 ```
-Protocols   gRPC · gRPC-Web · HTTP/JSON (Connect) · MCP     thin adapters, no rules
+Protocols   gRPC · gRPC-Web · HTTP/JSON (Connect) · MCP · pages     thin adapters, no rules
    │
 API         service: implements the API defined in proto/     every business rule
    │
@@ -42,9 +42,10 @@ proto/accounts/v1/           the accounts API every app serves
 proto/validate/v1/           validation rules of our own, such as a calendar date
 gen/                         generated Go code, committed; run `make generate`
 platform/                    shared by all apps
-  accounts/                  users, workspaces, API keys and access, as an API layer
+  accounts/                  users, workspaces, API keys, sessions, signing in and access, as an API layer
     storage/                 its storage: interface, storagetest, memory, sqlite
     mcptools/                its MCP tools
+    pages/                   its browser pages: sign in, sign up, setup, your account
   auth/                      who is calling, carried from protocol to service
   errs/                      error model
   listing/                   List filters and order_by: parsing, matching, sorting
@@ -58,6 +59,8 @@ platform/                    shared by all apps
   sqlitedb/  memdb/          the database an app's storage modules share
   connectx/                  Connect adapter (gRPC, gRPC-Web, HTTP/JSON)
   mcpx/                      MCP adapter: API methods as MCP tools
+  web/                       what every app's pages share: layout, stylesheet, cookies, headers
+  flagenv/                   every command flag can also be an environment variable
   protodoc/                  proto comments at run time, and the plugin that generates them
 tools/                       developer tools with large dependency trees (api-linter)
 apps/pm/
@@ -75,11 +78,15 @@ Requires Go and [buf](https://buf.build/docs/installation).
 
 ```sh
 make            # generate, lint (buf, Google's api-linter, go vet, gofmt), test
-go run ./apps/pm/cmd/pm-server   # in memory; logs an API key for a throwaway admin
+go run ./apps/pm/cmd/pm-server   # in memory; logs a throwaway admin's password and API key
 ```
 
-To keep data, use a database file and create the first admin and a key for
-them:
+To keep data, copy `.env.example` to `.env` (it sets `PM_DB=pm.db`) and run
+`make run`. On an empty database the server logs a one-time link: open it
+to create the first admin, then sign in at http://localhost:8080. Every
+setting is a flag and an environment variable; `pm-server -h` lists them.
+
+Programs use API keys. To set up from the command line instead:
 
 ```sh
 go run ./apps/pm/cmd/pm-server create-user -db pm.db -email you@example.com -name "You" -admin
@@ -117,17 +124,25 @@ move them into a workspace: `pm-server adopt-projects -db pm.db -workspace works
 
 ## Users and access
 
-- Every request needs an API key, sent as `Authorization: Bearer <key>`. A key
-  acts as the user who created it, can be limited to reading, and can expire.
-  The server keeps only a fingerprint of it.
+- Programs send an API key as `Authorization: Bearer <key>`. A key acts as
+  the user who created it, can be limited to reading, and can expire. The
+  server keeps only a fingerprint of it.
+- People sign in on the server's pages, with a password. That starts a
+  session, kept in a cookie, which works for the pages and the API (but not
+  MCP) and ends 30 days after its last use. Signing in is not an API method:
+  only the pages do it. Requests from other sites that would change
+  something are refused, since browsers send cookies with them.
+- Registration is closed by default: admins add people. With
+  `-registration open`, anyone who can reach the server may sign up.
+  `-passwords=false` turns passwords off.
 - An app's data lives in workspaces. Each member of a workspace is a viewer
   (reads), an editor (also changes data) or an owner (also manages the
   workspace and its members). Every user gets a personal workspace.
 - Admins manage users: they create, list, change, disable and enable them.
   They get no access to workspaces they aren't members of. Other users see
   only someone else's name and display name, never their email.
-- The accounts API (`UserService`, `WorkspaceService`, `ApiKeyService`) is
-  shared code in `platform/accounts`. Each app serves it and keeps its
+- The accounts API (`UserService`, `WorkspaceService`, `ApiKeyService`,
+  `SessionService`) and its pages are shared code in `platform/accounts`. Each app serves it and keeps its
   accounts in the same database as its own data, so a self-hosted app stands
   alone.
 

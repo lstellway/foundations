@@ -44,8 +44,38 @@ comes next and why. Update it when a decision changes or a stage ships.
   account. That's why `LookupUser` was removed and `ListUsers` is admin-only.
 - **Password reset without email:** an admin generates a one-time reset link
   and hands it over.
-- **Pages:** small server-rendered pages for signing in, signing up, accepting
-  an invite and managing API keys.
+- **Pages:** server-rendered with Go's `html/template` and one stylesheet,
+  built into the binary: no JavaScript and no front-end build step. Account
+  pages (sign in, sign up, first-admin setup, invites, reset links, API keys,
+  sessions, workspace members, admin user list) live in `platform/accounts`
+  so every app gets them; each app adds pages for its own data (pm: projects
+  and issues). Pages are an adapter like Connect and MCP: they call the
+  services and translate, never decide.
+- **Signing in happens only on the pages.** Turning a password or a
+  provider sign-in into a session is a service method the pages call, not an
+  API method: programs keep using API keys. Sessions and invites are API
+  resources (list and revoke your sessions; create, list and revoke
+  invites). A sign-in API method can be added later without breaking anyone.
+- **Sessions** last 30 days from their last use. A session cookie also
+  authenticates API calls, so pages may call the API later.
+- **Settings are flags, each with a matching environment variable**
+  (`-registration` and `PM_REGISTRATION`; the prefix is per app). Outside
+  providers are environment variables named by provider. A `.env` file is
+  loaded by `make run` and by Docker Compose, never by the binary, so the
+  same binary behaves the same in every folder. `-url` names the server's
+  public address: providers need it to send people back, and an `https`
+  address turns on secure-only cookies.
+
+### Build order, one commit each
+
+1. ~~Password sign-in: settings, sessions, passwords, first-admin setup
+   link, sign-in, sign-up and sign-out pages, session cookies on the API.~~
+   Done.
+2. Your account: API keys, sessions, display name and password pages.
+3. Invites and the workspace members page.
+4. Admin users page, reset links and `pm-server reset-link`.
+5. Outside providers (OpenID Connect).
+6. pm's projects and issues pages.
 
 ### Packages
 

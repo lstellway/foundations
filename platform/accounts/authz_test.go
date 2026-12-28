@@ -29,6 +29,11 @@ func TestAccess(t *testing.T) {
 	key := must[*accountsv1.CreateApiKeyResponse](t)(f.s.CreateApiKey(f.as(owner), &accountsv1.CreateApiKeyRequest{
 		Parent: "users/me", ApiKey: &accountsv1.ApiKey{DisplayName: "Owner's key"},
 	})).GetApiKey()
+	sessionSecret, err := f.s.createSession(t.Context(), owner.GetName(), Client{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := must[auth.Caller](t)(f.s.AuthenticateSession(t.Context(), sessionSecret)).Credential
 
 	type call struct {
 		// name is the method's name in the proto. Read-only keys may call
@@ -43,73 +48,83 @@ func TestAccess(t *testing.T) {
 	}
 	members := []string{"owner", "editor", "viewer"}
 	users := []string{"admin", "owner", "editor", "viewer", "stranger"}
-	err := func(_ any, err error) error { return err }
+	errOf := func(_ any, err error) error { return err }
 	calls := []call{
 		// Users.
 		{"GetUser", users, errs.Internal, func(ctx context.Context) error {
-			return err(f.s.GetUser(ctx, &accountsv1.GetUserRequest{Name: owner.GetName()}))
+			return errOf(f.s.GetUser(ctx, &accountsv1.GetUserRequest{Name: owner.GetName()}))
 		}},
 		{"ListUsers", []string{"admin"}, errs.Internal, func(ctx context.Context) error {
-			return err(f.s.ListUsers(ctx, &accountsv1.ListUsersRequest{Filter: `email = "owner@example.com"`}))
+			return errOf(f.s.ListUsers(ctx, &accountsv1.ListUsersRequest{Filter: `email = "owner@example.com"`}))
 		}},
 		{"CreateUser", []string{"admin"}, errs.AlreadyExists, func(ctx context.Context) error {
-			return err(f.s.CreateUser(ctx, &accountsv1.CreateUserRequest{User: &accountsv1.User{DisplayName: "Dup", Email: "owner@example.com"}}))
+			return errOf(f.s.CreateUser(ctx, &accountsv1.CreateUserRequest{User: &accountsv1.User{DisplayName: "Dup", Email: "owner@example.com"}}))
 		}},
 		{"UpdateUser", []string{"admin"}, errs.Aborted, func(ctx context.Context) error {
 			// Users may rename themselves; this is someone else for all but admin.
-			return err(f.s.UpdateUser(ctx, &accountsv1.UpdateUserRequest{User: &accountsv1.User{Name: admin.GetName(), DisplayName: "X", Etag: "stale"}}))
+			return errOf(f.s.UpdateUser(ctx, &accountsv1.UpdateUserRequest{User: &accountsv1.User{Name: admin.GetName(), DisplayName: "X", Etag: "stale"}}))
 		}},
 		{"DisableUser", []string{"admin"}, errs.Aborted, func(ctx context.Context) error {
-			return err(f.s.DisableUser(ctx, &accountsv1.DisableUserRequest{Name: stranger.GetName(), Etag: "stale"}))
+			return errOf(f.s.DisableUser(ctx, &accountsv1.DisableUserRequest{Name: stranger.GetName(), Etag: "stale"}))
 		}},
 		{"EnableUser", []string{"admin"}, errs.Aborted, func(ctx context.Context) error {
-			return err(f.s.EnableUser(ctx, &accountsv1.EnableUserRequest{Name: stranger.GetName(), Etag: "stale"}))
+			return errOf(f.s.EnableUser(ctx, &accountsv1.EnableUserRequest{Name: stranger.GetName(), Etag: "stale"}))
 		}},
 		// Workspaces.
 		{"ListWorkspaces", users, errs.Internal, func(ctx context.Context) error {
-			return err(f.s.ListWorkspaces(ctx, &accountsv1.ListWorkspacesRequest{}))
+			return errOf(f.s.ListWorkspaces(ctx, &accountsv1.ListWorkspacesRequest{}))
 		}},
 		{"CreateWorkspace", users, errs.Internal, func(ctx context.Context) error {
-			return err(f.s.CreateWorkspace(ctx, &accountsv1.CreateWorkspaceRequest{Workspace: &accountsv1.Workspace{DisplayName: "Mine"}}))
+			return errOf(f.s.CreateWorkspace(ctx, &accountsv1.CreateWorkspaceRequest{Workspace: &accountsv1.Workspace{DisplayName: "Mine"}}))
 		}},
 		{"GetWorkspace", members, errs.Internal, func(ctx context.Context) error {
-			return err(f.s.GetWorkspace(ctx, &accountsv1.GetWorkspaceRequest{Name: ws}))
+			return errOf(f.s.GetWorkspace(ctx, &accountsv1.GetWorkspaceRequest{Name: ws}))
 		}},
 		{"UpdateWorkspace", []string{"owner"}, errs.Aborted, func(ctx context.Context) error {
-			return err(f.s.UpdateWorkspace(ctx, &accountsv1.UpdateWorkspaceRequest{Workspace: &accountsv1.Workspace{Name: ws, DisplayName: "X", Etag: "stale"}}))
+			return errOf(f.s.UpdateWorkspace(ctx, &accountsv1.UpdateWorkspaceRequest{Workspace: &accountsv1.Workspace{Name: ws, DisplayName: "X", Etag: "stale"}}))
 		}},
 		{"DeleteWorkspace", []string{"owner"}, errs.Aborted, func(ctx context.Context) error {
-			return err(f.s.DeleteWorkspace(ctx, &accountsv1.DeleteWorkspaceRequest{Name: ws, Etag: "stale"}))
+			return errOf(f.s.DeleteWorkspace(ctx, &accountsv1.DeleteWorkspaceRequest{Name: ws, Etag: "stale"}))
 		}},
 		// Members.
 		{"ListMembers", members, errs.Internal, func(ctx context.Context) error {
-			return err(f.s.ListMembers(ctx, &accountsv1.ListMembersRequest{Parent: ws, Filter: `role = ROLE_OWNER`}))
+			return errOf(f.s.ListMembers(ctx, &accountsv1.ListMembersRequest{Parent: ws, Filter: `role = ROLE_OWNER`}))
 		}},
 		{"GetMember", members, errs.Internal, func(ctx context.Context) error {
-			return err(f.s.GetMember(ctx, &accountsv1.GetMemberRequest{Name: member(owner)}))
+			return errOf(f.s.GetMember(ctx, &accountsv1.GetMemberRequest{Name: member(owner)}))
 		}},
 		{"CreateMember", []string{"owner"}, errs.AlreadyExists, func(ctx context.Context) error {
-			return err(f.s.CreateMember(ctx, &accountsv1.CreateMemberRequest{Parent: ws, Member: &accountsv1.Member{User: viewer.GetName(), Role: accountsv1.Member_ROLE_EDITOR}}))
+			return errOf(f.s.CreateMember(ctx, &accountsv1.CreateMemberRequest{Parent: ws, Member: &accountsv1.Member{User: viewer.GetName(), Role: accountsv1.Member_ROLE_EDITOR}}))
 		}},
 		{"UpdateMember", []string{"owner"}, errs.Aborted, func(ctx context.Context) error {
-			return err(f.s.UpdateMember(ctx, &accountsv1.UpdateMemberRequest{Member: &accountsv1.Member{Name: member(viewer), Role: accountsv1.Member_ROLE_EDITOR, Etag: "stale"}}))
+			return errOf(f.s.UpdateMember(ctx, &accountsv1.UpdateMemberRequest{Member: &accountsv1.Member{Name: member(viewer), Role: accountsv1.Member_ROLE_EDITOR, Etag: "stale"}}))
 		}},
 		{"DeleteMember", []string{"owner", "editor"}, errs.Aborted, func(ctx context.Context) error {
 			// Owners remove anyone; members remove themselves.
-			return err(f.s.DeleteMember(ctx, &accountsv1.DeleteMemberRequest{Name: member(editor), Etag: "stale"}))
+			return errOf(f.s.DeleteMember(ctx, &accountsv1.DeleteMemberRequest{Name: member(editor), Etag: "stale"}))
 		}},
 		// API keys, all the owner's.
 		{"CreateApiKey", []string{"owner"}, errs.InvalidArgument, func(ctx context.Context) error {
-			return err(f.s.CreateApiKey(ctx, &accountsv1.CreateApiKeyRequest{Parent: owner.GetName(), ApiKey: &accountsv1.ApiKey{}}))
+			return errOf(f.s.CreateApiKey(ctx, &accountsv1.CreateApiKeyRequest{Parent: owner.GetName(), ApiKey: &accountsv1.ApiKey{}}))
 		}},
 		{"GetApiKey", []string{"admin", "owner"}, errs.Internal, func(ctx context.Context) error {
-			return err(f.s.GetApiKey(ctx, &accountsv1.GetApiKeyRequest{Name: key.GetName()}))
+			return errOf(f.s.GetApiKey(ctx, &accountsv1.GetApiKeyRequest{Name: key.GetName()}))
 		}},
 		{"ListApiKeys", []string{"admin", "owner"}, errs.Internal, func(ctx context.Context) error {
-			return err(f.s.ListApiKeys(ctx, &accountsv1.ListApiKeysRequest{Parent: owner.GetName()}))
+			return errOf(f.s.ListApiKeys(ctx, &accountsv1.ListApiKeysRequest{Parent: owner.GetName()}))
 		}},
 		{"DeleteApiKey", []string{"admin", "owner"}, errs.Aborted, func(ctx context.Context) error {
-			return err(f.s.DeleteApiKey(ctx, &accountsv1.DeleteApiKeyRequest{Name: key.GetName(), Etag: "stale"}))
+			return errOf(f.s.DeleteApiKey(ctx, &accountsv1.DeleteApiKeyRequest{Name: key.GetName(), Etag: "stale"}))
+		}},
+		// Sessions, all the owner's.
+		{"GetSession", []string{"admin", "owner"}, errs.Internal, func(ctx context.Context) error {
+			return errOf(f.s.GetSession(ctx, &accountsv1.GetSessionRequest{Name: session}))
+		}},
+		{"ListSessions", []string{"admin", "owner"}, errs.Internal, func(ctx context.Context) error {
+			return errOf(f.s.ListSessions(ctx, &accountsv1.ListSessionsRequest{Parent: owner.GetName()}))
+		}},
+		{"DeleteSession", []string{"admin", "owner"}, errs.Aborted, func(ctx context.Context) error {
+			return errOf(f.s.DeleteSession(ctx, &accountsv1.DeleteSessionRequest{Name: session, Etag: "stale"}))
 		}},
 	}
 
@@ -158,6 +173,55 @@ func TestAccess(t *testing.T) {
 				t.Errorf("%s %s: error = %v, want %s", desc, call.name, err, want)
 			}
 		}
+	}
+}
+
+// TestSignInAccess covers the methods the sign-in pages call, which are
+// not in the API. Signing in, signing up and setting up are how a caller
+// gets credentials, so they need none; their own rules (open registration,
+// a setup secret, passwords on) are tested in signin_test.go. Setting
+// passwords and starting setup are for the server's own tools only.
+func TestSignInAccess(t *testing.T) {
+	f := newFixture(t)
+	admin := f.withPassword("admin@example.com", true)
+	f.s.cfg.Registration = RegistrationOpen
+	anonymous := t.Context()
+
+	for _, c := range []struct {
+		name string
+		call func(context.Context) error
+		// want is the outcome for a caller without credentials.
+		want errs.Code
+	}{
+		{"SignIn", func(ctx context.Context) error {
+			_, err := f.s.SignIn(ctx, "admin@example.com", goodPassword, browser)
+			return err
+		}, errs.Internal},
+		{"SignUp", func(ctx context.Context) error {
+			_, err := f.s.SignUp(ctx, "New", "new@example.com", goodPassword, browser)
+			return err
+		}, errs.Internal},
+		{"CheckSetup", func(ctx context.Context) error { return f.s.CheckSetup(ctx, "fnd_setup_x") }, errs.PermissionDenied},
+		{"SignOut", func(ctx context.Context) error { return f.s.SignOut(ctx, "no such session") }, errs.Internal},
+		{"SetPassword", func(ctx context.Context) error {
+			return f.s.SetPassword(ctx, admin.GetName(), goodPassword)
+		}, errs.Unauthenticated},
+		{"StartSetup", func(ctx context.Context) error {
+			_, err := f.s.StartSetup(ctx)
+			return err
+		}, errs.Unauthenticated},
+	} {
+		if err := c.call(anonymous); errs.CodeOf(err) != c.want && !(c.want == errs.Internal && err == nil) {
+			t.Errorf("%s without credentials: %v, want %v", c.name, err, c.want)
+		}
+	}
+
+	// Even admins cannot set someone's password or start setup.
+	if err := f.s.SetPassword(f.as(admin), admin.GetName(), goodPassword); errs.CodeOf(err) != errs.PermissionDenied {
+		t.Errorf("SetPassword as admin: %v, want permission_denied", err)
+	}
+	if _, err := f.s.StartSetup(f.as(admin)); errs.CodeOf(err) != errs.PermissionDenied {
+		t.Errorf("StartSetup as admin: %v, want permission_denied", err)
 	}
 }
 

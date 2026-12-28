@@ -1,5 +1,5 @@
-// Package storage defines how accounts are persisted: users, workspaces,
-// workspace members and API keys.
+// Package storage defines how accounts are persisted: users, their
+// passwords and sessions, workspaces, workspace members and API keys.
 //
 // It knows nothing about the API's rules or about protocols: it saves and
 // loads records, and reports ErrNotFound and ErrAlreadyExists. Records are the
@@ -34,6 +34,8 @@ type Store interface {
 	Workspaces() Workspaces
 	Members() Members
 	APIKeys() APIKeys
+	Passwords() Passwords
+	Sessions() Sessions
 
 	// Atomic runs fn as one unit of work: its changes are all kept if fn
 	// returns nil and all discarded otherwise, and reads inside it see a
@@ -124,6 +126,44 @@ type APIKeys interface {
 	Delete(ctx context.Context, name string) error
 }
 
+// Passwords stores password hashes, at most one per user. A hash is an
+// opaque string to storage.
+type Passwords interface {
+	// Set stores user's password hash, replacing any earlier one. It
+	// returns ErrNotFound if the user does not exist.
+	Set(ctx context.Context, user, hash string) error
+	// Get returns user's password hash, or ErrNotFound if they have none.
+	Get(ctx context.Context, user string) (string, error)
+}
+
+// Sessions stores sessions. A session's name has the form
+// "{user}/sessions/{session ID}", where {user} is the owner's name. The
+// secret itself is never stored, only a hash of it.
+type Sessions interface {
+	// Create stores a new session with the hash of its secret. It returns
+	// ErrNotFound if the session's user does not exist, and
+	// ErrAlreadyExists if a session with the same name or secret hash
+	// exists.
+	Create(ctx context.Context, s *accountsv1.Session, secretHash string) error
+	// Get returns the session with the given name, or ErrNotFound.
+	Get(ctx context.Context, name string) (*accountsv1.Session, error)
+	// GetBySecretHash returns the session whose secret has this hash, or
+	// ErrNotFound.
+	GetBySecretHash(ctx context.Context, secretHash string) (*accountsv1.Session, error)
+	// List returns the sessions of user that q selects. q is parsed
+	// against SessionSchema.
+	List(ctx context.Context, user string, q listing.Query) ([]*accountsv1.Session, error)
+	// Touch records a use of a session: its last_use_time and new
+	// expire_time. Everything else, etag included, stays as it is. It
+	// returns ErrNotFound if no such session exists.
+	Touch(ctx context.Context, name string, lastUse, expire time.Time) error
+	// Delete removes a session, or returns ErrNotFound.
+	Delete(ctx context.Context, name string) error
+	// DeleteExpired removes every session whose expire_time is not after
+	// t, and returns how many it removed.
+	DeleteExpired(ctx context.Context, t time.Time) (int, error)
+}
+
 // What List can filter and sort on. The service may allow less; every
 // store must support all of it.
 var (
@@ -142,6 +182,10 @@ var (
 	APIKeySchema = listing.NewSchema(&accountsv1.ApiKey{}, listing.Options{
 		Filter: []string{"display_name", "read_only", "create_time"},
 		Sort:   []string{"display_name", "create_time"},
+	})
+	SessionSchema = listing.NewSchema(&accountsv1.Session{}, listing.Options{
+		Filter: []string{"user_agent", "create_time", "last_use_time", "expire_time"},
+		Sort:   []string{"create_time", "last_use_time"},
 	})
 )
 

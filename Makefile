@@ -2,7 +2,7 @@
 SHELL := bash
 .SHELLFLAGS := -eo pipefail -c
 
-.PHONY: all generate lint api-lint test check-generated
+.PHONY: all generate lint api-lint test check-generated run
 
 all: generate lint test
 
@@ -32,3 +32,9 @@ test:
 check-generated: generate
 	@git diff --exit-code -- gen proto || (echo "run 'make generate' and commit the result"; exit 1)
 	@test -z "$$(git status --porcelain -- gen)" || (echo "untracked generated files; run 'make generate' and commit"; exit 1)
+
+# Runs pm-server with the settings in .env, if there is one (see
+# .env.example). The server itself never reads .env, so it behaves the same
+# wherever it starts.
+run:
+	set -a; if [ -f .env ]; then . ./.env; fi; set +a; go run ./apps/pm/cmd/pm-server

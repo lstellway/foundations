@@ -1,0 +1,9 @@
+{{define "title"}}Your account{{end}}
+{{define "content"}}
+<h1>Your account</h1>
+<dl class="facts">
+  <dt>Name</dt><dd>{{.Data.User.DisplayName}}</dd>
+  <dt>Email</dt><dd>{{.Data.User.Email}}</dd>
+  {{if .Data.User.Admin}}<dt>Role</dt><dd>Admin</dd>{{end}}
+</dl>
+{{end}}

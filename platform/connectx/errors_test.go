@@ -36,7 +36,7 @@ func TestToConnect(t *testing.T) {
 }
 
 func TestEveryCodeIsMapped(t *testing.T) {
-	for code := errs.Internal; code <= errs.DeadlineExceeded; code++ {
+	for code := errs.Internal; code <= errs.ResourceExhausted; code++ {
 		if _, ok := connectCodes[code]; !ok {
 			t.Errorf("errs code %v has no Connect mapping", code)
 		}

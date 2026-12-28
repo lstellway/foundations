@@ -1,0 +1,119 @@
+syntax = "proto3";
+
+package accounts.v1;
+
+import "buf/validate/validate.proto";
+import "google/api/field_behavior.proto";
+import "google/api/resource.proto";
+import "google/protobuf/timestamp.proto";
+
+// SessionService lists and revokes sessions: the signed-in browsers of a
+// user. Sessions are created by signing in on the server's pages; programs
+// use API keys instead.
+service SessionService {
+  // GetSession returns one session by name. Its owner and admins only.
+  rpc GetSession(GetSessionRequest) returns (GetSessionResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // ListSessions returns a user's sessions that have not expired, one page
+  // at a time. Their owner and admins only.
+  rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // DeleteSession signs a browser out: requests that use the session fail
+  // from then on. Its owner and admins only.
+  rpc DeleteSession(DeleteSessionRequest) returns (DeleteSessionResponse);
+}
+
+// Session is a browser where a user is signed in.
+message Session {
+  option (google.api.resource) = {
+    type: "accounts.foundations.internal/Session"
+    pattern: "users/{user}/sessions/{session}"
+    singular: "session"
+    plural: "sessions"
+  };
+
+  // Resource name, in the form "users/{user}/sessions/{session}". Assigned
+  // by the server.
+  string name = 1 [(google.api.field_behavior) = IDENTIFIER];
+  // The User-Agent header of the browser that signed in, to tell sessions
+  // apart. Browsers report it themselves, so it proves nothing.
+  // At most 500 characters: the server cuts longer ones.
+  string user_agent = 2 [
+    (google.api.field_behavior) = OUTPUT_ONLY,
+    (buf.validate.field).string.max_len = 500
+  ];
+  // When the user signed in.
+  google.protobuf.Timestamp create_time = 3 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Roughly when the session was last used, to within a few minutes.
+  google.protobuf.Timestamp last_use_time = 4 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // When the session stops working unless it is used again: each use moves
+  // it to 30 days after that use.
+  google.protobuf.Timestamp expire_time = 5 [(google.api.field_behavior) = OUTPUT_ONLY];
+  // Send it back on delete to make the request fail if the session changed
+  // in the meantime.
+  string etag = 6 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// The request for GetSession.
+message GetSessionRequest {
+  // Resource name, in the form "users/{user}/sessions/{session}".
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "accounts.foundations.internal/Session"
+  ];
+}
+
+// The response from GetSession.
+message GetSessionResponse {
+  // The session.
+  Session session = 1;
+}
+
+// The request for ListSessions.
+message ListSessionsRequest {
+  // The user whose sessions to list, as "users/{user}" or "users/me".
+  string parent = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).child_type = "accounts.foundations.internal/Session"
+  ];
+  // Maximum number of sessions to return. 0 means the default (50); values
+  // above 1,000 are treated as 1,000.
+  int32 page_size = 2 [(google.api.field_behavior) = OPTIONAL];
+  // next_page_token from a previous response, to fetch the following page.
+  string page_token = 3 [(google.api.field_behavior) = OPTIONAL];
+  // Only return sessions that match, in AIP-160 syntax, such as
+  // `last_use_time > "2026-01-01T00:00:00Z"`. Fields: user_agent,
+  // create_time, last_use_time and expire_time.
+  string filter = 4 [(google.api.field_behavior) = OPTIONAL];
+  // Sort order: a comma-separated list of fields, each optionally followed
+  // by " desc". Fields: name, create_time and last_use_time. Default:
+  // "name", which is oldest first.
+  string order_by = 5 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// The response from ListSessions.
+message ListSessionsResponse {
+  // The sessions, in the requested order.
+  repeated Session sessions = 1;
+  // Pass as page_token to fetch the next page. Empty on the last page.
+  string next_page_token = 2;
+}
+
+// The request for DeleteSession.
+message DeleteSessionRequest {
+  // Resource name, in the form "users/{user}/sessions/{session}".
+  string name = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "accounts.foundations.internal/Session"
+  ];
+  // When set, the delete fails if the session's etag no longer matches.
+  string etag = 2 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// The response from DeleteSession. It is empty, leaving room to add fields
+// later.
+message DeleteSessionResponse {}

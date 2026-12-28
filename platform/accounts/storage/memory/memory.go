@@ -33,6 +33,9 @@ func New(db *memdb.DB) *Store {
 		members:    map[string]*accountsv1.Member{},
 		keys:       map[string]*accountsv1.ApiKey{},
 		keyHashes:  map[string]string{},
+		passwords:  map[string]string{},
+		sessions:   map[string]*accountsv1.Session{},
+		sessHashes: map[string]string{},
 	}}
 	db.Register(func() func() {
 		snapshot := s.d.clone()
@@ -45,6 +48,8 @@ func (s *Store) Users() storage.Users           { return users{s} }
 func (s *Store) Workspaces() storage.Workspaces { return workspaces{s} }
 func (s *Store) Members() storage.Members       { return members{s} }
 func (s *Store) APIKeys() storage.APIKeys       { return apiKeys{s} }
+func (s *Store) Passwords() storage.Passwords   { return passwords{s} }
+func (s *Store) Sessions() storage.Sessions     { return sessions{s} }
 
 func (s *Store) Atomic(ctx context.Context, fn func(ctx context.Context) error) error {
 	return s.db.Atomic(ctx, fn)
@@ -58,6 +63,9 @@ type data struct {
 	members    map[string]*accountsv1.Member
 	keys       map[string]*accountsv1.ApiKey
 	keyHashes  map[string]string // key name to secret hash
+	passwords  map[string]string // user name to password hash
+	sessions   map[string]*accountsv1.Session
+	sessHashes map[string]string // session name to secret hash
 }
 
 func (d *data) clone() *data {
@@ -67,6 +75,9 @@ func (d *data) clone() *data {
 		members:    maps.Clone(d.members),
 		keys:       maps.Clone(d.keys),
 		keyHashes:  maps.Clone(d.keyHashes),
+		passwords:  maps.Clone(d.passwords),
+		sessions:   maps.Clone(d.sessions),
+		sessHashes: maps.Clone(d.sessHashes),
 	}
 }
 
@@ -332,4 +343,106 @@ func (k apiKeys) Delete(ctx context.Context, name string) error {
 	delete(k.d.keys, name)
 	delete(k.d.keyHashes, name)
 	return nil
+}
+
+type passwords struct{ *Store }
+
+func (p passwords) Set(ctx context.Context, user, hash string) error {
+	defer p.db.Lock(ctx)()
+	if _, ok := p.d.users[user]; !ok {
+		return storage.ErrNotFound
+	}
+	p.d.passwords[user] = hash
+	return nil
+}
+
+func (p passwords) Get(ctx context.Context, user string) (string, error) {
+	defer p.db.Lock(ctx)()
+	hash, ok := p.d.passwords[user]
+	if !ok {
+		return "", storage.ErrNotFound
+	}
+	return hash, nil
+}
+
+type sessions struct{ *Store }
+
+func (s sessions) Create(ctx context.Context, session *accountsv1.Session, secretHash string) error {
+	defer s.db.Lock(ctx)()
+	if _, ok := s.d.users[storage.Parent(session.GetName(), "sessions")]; !ok {
+		return storage.ErrNotFound
+	}
+	if _, ok := s.d.sessions[session.GetName()]; ok {
+		return storage.ErrAlreadyExists
+	}
+	for _, hash := range s.d.sessHashes {
+		if hash == secretHash {
+			return storage.ErrAlreadyExists
+		}
+	}
+	s.d.sessions[session.GetName()] = proto.CloneOf(session)
+	s.d.sessHashes[session.GetName()] = secretHash
+	return nil
+}
+
+func (s sessions) Get(ctx context.Context, name string) (*accountsv1.Session, error) {
+	defer s.db.Lock(ctx)()
+	session, ok := s.d.sessions[name]
+	if !ok {
+		return nil, storage.ErrNotFound
+	}
+	return proto.CloneOf(session), nil
+}
+
+func (s sessions) GetBySecretHash(ctx context.Context, secretHash string) (*accountsv1.Session, error) {
+	defer s.db.Lock(ctx)()
+	for name, hash := range s.d.sessHashes {
+		if hash == secretHash {
+			return proto.CloneOf(s.d.sessions[name]), nil
+		}
+	}
+	return nil, storage.ErrNotFound
+}
+
+func (s sessions) List(ctx context.Context, user string, q listing.Query) ([]*accountsv1.Session, error) {
+	defer s.db.Lock(ctx)()
+	return list(s.d.sessions, q, func(name string) bool {
+		return storage.Parent(name, "sessions") == user
+	}), nil
+}
+
+func (s sessions) Touch(ctx context.Context, name string, lastUse, expire time.Time) error {
+	defer s.db.Lock(ctx)()
+	session, ok := s.d.sessions[name]
+	if !ok {
+		return storage.ErrNotFound
+	}
+	updated := proto.CloneOf(session)
+	updated.LastUseTime = timestamppb.New(lastUse)
+	updated.ExpireTime = timestamppb.New(expire)
+	s.d.sessions[name] = updated
+	return nil
+}
+
+func (s sessions) Delete(ctx context.Context, name string) error {
+	defer s.db.Lock(ctx)()
+	if _, ok := s.d.sessions[name]; !ok {
+		return storage.ErrNotFound
+	}
+	delete(s.d.sessions, name)
+	delete(s.d.sessHashes, name)
+	return nil
+}
+
+func (s sessions) DeleteExpired(ctx context.Context, t time.Time) (int, error) {
+	defer s.db.Lock(ctx)()
+	n := 0
+	for name, session := range s.d.sessions {
+		if !session.GetExpireTime().AsTime().After(t) {
+			delete(s.d.sessions, name)
+			delete(s.d.sessHashes, name)
+			n++
+		}
+	}
+	return n, nil
 }

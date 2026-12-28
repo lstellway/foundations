@@ -38,6 +38,7 @@ func New(ctx context.Context, db *sqlitedb.DB) (*Store, error) {
 		{workspaceColumnsByField, storage.WorkspaceSchema},
 		{memberColumnsByField, storage.MemberSchema},
 		{apiKeyColumnsByField, storage.APIKeySchema},
+		{sessionColumnsByField, storage.SessionSchema},
 	} {
 		if err := c.cols.Check(c.schema); err != nil {
 			return nil, err
@@ -57,6 +58,8 @@ func (s *Store) Users() storage.Users           { return users{s.db} }
 func (s *Store) Workspaces() storage.Workspaces { return workspaces{s.db} }
 func (s *Store) Members() storage.Members       { return members{s.db} }
 func (s *Store) APIKeys() storage.APIKeys       { return apiKeys{s.db} }
+func (s *Store) Passwords() storage.Passwords   { return passwords{s.db} }
+func (s *Store) Sessions() storage.Sessions     { return sessions{s.db} }
 
 func (s *Store) Atomic(ctx context.Context, fn func(ctx context.Context) error) error {
 	return s.db.Atomic(ctx, fn)
@@ -388,4 +391,103 @@ func (k apiKeys) Delete(ctx context.Context, name string) error {
 		return fmt.Errorf("delete API key: %w", err)
 	}
 	return sqlitedb.ExpectOneRow(res, storage.ErrNotFound)
+}
+
+type passwords struct{ db *sqlitedb.DB }
+
+func (p passwords) Set(ctx context.Context, user, hash string) error {
+	_, err := p.db.Q(ctx).ExecContext(ctx,
+		`INSERT INTO passwords (user_name, hash) VALUES (?, ?)
+		 ON CONFLICT (user_name) DO UPDATE SET hash = excluded.hash`, user, hash)
+	if err != nil {
+		return writeError(err, "set password")
+	}
+	return nil
+}
+
+func (p passwords) Get(ctx context.Context, user string) (string, error) {
+	row := p.db.Q(ctx).QueryRowContext(ctx, `SELECT hash FROM passwords WHERE user_name = ?`, user)
+	return getOne(row, func(scan func(...any) error) (string, error) {
+		var hash string
+		err := scan(&hash)
+		return hash, err
+	}, "get password")
+}
+
+type sessions struct{ db *sqlitedb.DB }
+
+const sessionColumns = "name, user_agent, create_time, last_use_time, expire_time, etag"
+
+func scanSession(scan func(...any) error) (*accountsv1.Session, error) {
+	var s accountsv1.Session
+	var createTime, lastUseTime, expireTime int64
+	if err := scan(&s.Name, &s.UserAgent, &createTime, &lastUseTime, &expireTime, &s.Etag); err != nil {
+		return nil, err
+	}
+	s.CreateTime, s.LastUseTime, s.ExpireTime = fromNanos(createTime), fromNanos(lastUseTime), fromNanos(expireTime)
+	return &s, nil
+}
+
+func (s sessions) Create(ctx context.Context, session *accountsv1.Session, secretHash string) error {
+	_, err := s.db.Q(ctx).ExecContext(ctx,
+		`INSERT INTO sessions (user_name, secret_hash, `+sessionColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		storage.Parent(session.GetName(), "sessions"), secretHash,
+		session.GetName(), session.GetUserAgent(), nanos(session.GetCreateTime()),
+		nanos(session.GetLastUseTime()), nanos(session.GetExpireTime()), session.GetEtag())
+	if err != nil {
+		return writeError(err, "create session")
+	}
+	return nil
+}
+
+func (s sessions) Get(ctx context.Context, name string) (*accountsv1.Session, error) {
+	row := s.db.Q(ctx).QueryRowContext(ctx, `SELECT `+sessionColumns+` FROM sessions WHERE name = ?`, name)
+	return getOne(row, scanSession, "get session")
+}
+
+func (s sessions) GetBySecretHash(ctx context.Context, secretHash string) (*accountsv1.Session, error) {
+	row := s.db.Q(ctx).QueryRowContext(ctx, `SELECT `+sessionColumns+` FROM sessions WHERE secret_hash = ?`, secretHash)
+	return getOne(row, scanSession, "get session by secret")
+}
+
+// sessionColumnsByField stores the fields of storage.SessionSchema.
+var sessionColumnsByField = sqlitedb.Columns{
+	"name": "name", "user_agent": "user_agent", "create_time": "create_time",
+	"last_use_time": "last_use_time", "expire_time": "expire_time",
+}
+
+func (s sessions) List(ctx context.Context, user string, q listing.Query) ([]*accountsv1.Session, error) {
+	rows, err := sessionColumnsByField.Query(ctx, s.db.Q(ctx),
+		`SELECT `+sessionColumns+` FROM sessions WHERE user_name = ?`, []any{user}, q)
+	return getAll(rows, err, scanSession, "list sessions")
+}
+
+func (s sessions) Touch(ctx context.Context, name string, lastUse, expire time.Time) error {
+	res, err := s.db.Q(ctx).ExecContext(ctx,
+		`UPDATE sessions SET last_use_time = ?, expire_time = ? WHERE name = ?`,
+		lastUse.UnixNano(), expire.UnixNano(), name)
+	if err != nil {
+		return fmt.Errorf("touch session: %w", err)
+	}
+	return sqlitedb.ExpectOneRow(res, storage.ErrNotFound)
+}
+
+func (s sessions) Delete(ctx context.Context, name string) error {
+	res, err := s.db.Q(ctx).ExecContext(ctx, `DELETE FROM sessions WHERE name = ?`, name)
+	if err != nil {
+		return fmt.Errorf("delete session: %w", err)
+	}
+	return sqlitedb.ExpectOneRow(res, storage.ErrNotFound)
+}
+
+func (s sessions) DeleteExpired(ctx context.Context, t time.Time) (int, error) {
+	res, err := s.db.Q(ctx).ExecContext(ctx, `DELETE FROM sessions WHERE expire_time <= ?`, t.UnixNano())
+	if err != nil {
+		return 0, fmt.Errorf("delete expired sessions: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("delete expired sessions: %w", err)
+	}
+	return int(n), nil
 }

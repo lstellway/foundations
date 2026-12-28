@@ -30,6 +30,10 @@ const (
 	Unauthenticated
 	Canceled
 	DeadlineExceeded
+	// ResourceExhausted means the caller made too many requests, such as
+	// sign-in attempts, and should wait before trying again. Keep it last:
+	// tests loop up to it.
+	ResourceExhausted
 )
 
 var codeNames = map[Code]string{
@@ -43,6 +47,7 @@ var codeNames = map[Code]string{
 	Unauthenticated:    "unauthenticated",
 	Canceled:           "canceled",
 	DeadlineExceeded:   "deadline_exceeded",
+	ResourceExhausted:  "resource_exhausted",
 }
 
 func (c Code) String() string {

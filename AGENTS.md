@@ -13,12 +13,15 @@ make generate          # after any change under proto/
 go test ./apps/pm/...  # one app
 go test -run TestName ./path/to/pkg
 go run ./apps/pm/cmd/pm-server -db pm.db   # omit -db for an in-memory store
+make run               # pm-server with the settings in .env (see .env.example)
 go run ./apps/pm/cmd/pm-server create-user -db pm.db -email you@example.com -name You -admin
 go run ./apps/pm/cmd/pm-server create-key -db pm.db -email you@example.com -name Laptop
 ```
 
-Without `-db`, the server logs an API key for a throwaway admin. Send keys as
-`Authorization: Bearer <key>`.
+Without `-db`, the server logs a throwaway admin's password and API key. Send
+keys as `Authorization: Bearer <key>`; sign in with the password at
+http://localhost:8080. Every flag is also an environment variable (`-db` is
+`PM_DB`).
 
 Requires Go (version in `go.mod`) and `buf`. The protoc plugins are pinned in
 `go.mod`'s `tool` block and api-linter in `tools/go.mod`; don't install them
@@ -38,6 +41,7 @@ separately.
 - Storage returns its sentinel errors (`storage.ErrNotFound`,
   `storage.ErrAlreadyExists`). The service turns them into `errs` codes.
 - Adapters (`platform/connectx`, `platform/mcpx`, `platform/auth`'s middleware,
+  the pages in `platform/accounts/pages` and `platform/web`,
   `internal/mcptools`, `cmd/`) only translate. They pass credentials on but never
   reject a request themselves. If an adapter needs an `if` about the domain,
   that rule belongs in the service.
@@ -152,7 +156,7 @@ separately.
 
 Expose a method to agents by registering it in `internal/mcptools` (or
 `platform/accounts/mcptools`) with a name, title and description. Methods that
-change who can reach what (users, members, API keys) stay off MCP.
+change who can reach what (users, members, API keys, sessions) stay off MCP.
 
 `mcpx.AddMethod` derives the rest from the protos:
 
@@ -170,6 +174,26 @@ change who can reach what (users, members, API keys) stay off MCP.
 `TestToolsAreDescribed` in `main_test.go` fails if a tool's hints or field
 descriptions are missing. List tools include the schema's filter and order
 help (`Schema.Describe`, through the service's `...ListHelp` functions).
+
+## Pages
+
+Browser pages are an adapter like Connect and MCP: a handler reads the form,
+calls the service with the request's context (the auth middleware has put
+the caller in it), and renders the outcome with `web.Render`, turning errors
+into messages with `web.Status`. Shared pieces live in `platform/web`; the
+account pages in `platform/accounts/pages`; an app's own pages under its
+`internal/`.
+
+- Templates are `html/template` files embedded in the binary, parsed with
+  `web.Page` so they share the layout. No JavaScript.
+- Every redirect to an address a request supplied goes through
+  `web.LocalPath`, so a link can't send someone to another site.
+- The whole server sits behind `http.CrossOriginProtection`: session cookies
+  authenticate the API too, and browsers send cookies with requests other
+  sites start. Pages also get `web.Headers` (CSP, no referrer, no caching).
+- Signing in, signing up and setup are service methods only the pages call,
+  never RPCs. They have no caller to check, so `TestSignInAccess` in
+  accounts' `authz_test.go` covers them instead of the RPC table.
 
 ## CI
 

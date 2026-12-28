@@ -1,13 +1,14 @@
-// Package accounts is the users, workspaces and API keys that every app
-// shares, as an API layer: it implements the methods defined in
-// proto/accounts/v1 and holds their business rules.
+// Package accounts is the users, workspaces, API keys and sessions that
+// every app shares, as an API layer: it implements the methods defined in
+// proto/accounts/v1 and holds their business rules, including signing in.
 //
-// Apps embed it. Each app serves its UserService, WorkspaceService and
-// ApiKeyService next to its own services, authenticates requests with
-// Service.Authenticate, and checks every request against the caller's role
-// in a workspace with Service.Authorize. An app keeps its data in workspaces
-// and tells accounts about it through Content, so deleting a workspace can
-// delete the app's data with it.
+// Apps embed it. Each app serves its UserService, WorkspaceService,
+// ApiKeyService and SessionService next to its own services, authenticates
+// requests with Service.Authenticate (API keys) and
+// Service.AuthenticateSession (session cookies), and checks every request
+// against the caller's role in a workspace with Service.Authorize. An app
+// keeps its data in workspaces and tells accounts about it through Content,
+// so deleting a workspace can delete the app's data with it.
 //
 // Like every API layer, it does not know which protocol is calling it, and
 // reports problems as errs.Error values.
@@ -19,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	accountsv1 "github.com/lstellway/foundations/gen/accounts/v1"
@@ -36,6 +38,7 @@ const (
 	workspacePattern = "workspaces/{workspace}"
 	memberPattern    = "workspaces/{workspace}/members/{user}"
 	apiKeyPattern    = "users/{user}/apiKeys/{api_key}"
+	sessionPattern   = "users/{user}/sessions/{session}"
 )
 
 // Content is data an app keeps in workspaces. DeleteWorkspace asks each
@@ -55,14 +58,28 @@ type Content interface {
 type Service struct {
 	store   storage.Store
 	pager   *pagination.Pager
+	cfg     Config
 	content []Content
 	now     func() time.Time
+	hasher  *hasher
+	limits  *limiter
+
+	setupMu   sync.Mutex
+	setupHash []byte // SHA-256 of the setup secret; nil when there is none.
 }
 
-// New returns a Service on store that pages lists with pager. content is the
-// data the app keeps in workspaces.
-func New(store storage.Store, pager *pagination.Pager, content ...Content) *Service {
-	return &Service{store: store, pager: pager, content: content, now: time.Now}
+// New returns a Service on store that pages lists with pager and signs
+// people in as cfg says. content is the data the app keeps in workspaces.
+func New(store storage.Store, pager *pagination.Pager, cfg Config, content ...Content) *Service {
+	return &Service{
+		store:   store,
+		pager:   pager,
+		cfg:     cfg,
+		content: content,
+		now:     time.Now,
+		hasher:  newHasher(defaultArgon),
+		limits:  newLimiter(),
+	}
 }
 
 // WorkspaceListHelp and MemberListHelp explain what ListWorkspaces' and
@@ -201,5 +218,6 @@ var (
 	_ accountsv1connect.UserServiceHandler      = (*Service)(nil)
 	_ accountsv1connect.WorkspaceServiceHandler = (*Service)(nil)
 	_ accountsv1connect.ApiKeyServiceHandler    = (*Service)(nil)
+	_ accountsv1connect.SessionServiceHandler   = (*Service)(nil)
 	_ auth.Authenticator                        = (*Service)(nil)
 )

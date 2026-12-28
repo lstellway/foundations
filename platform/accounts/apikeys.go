@@ -124,7 +124,7 @@ func (s *Service) CreateApiKey(ctx context.Context, req *accountsv1.CreateApiKey
 
 func (s *Service) GetApiKey(ctx context.Context, req *accountsv1.GetApiKeyRequest) (*accountsv1.GetApiKeyResponse, error) {
 	name := req.GetName()
-	if _, err := s.authorizeKeyOwner(ctx, "name", name); err != nil {
+	if _, err := s.authorizeOwner(ctx, "name", apiKeyPattern, "API keys", name); err != nil {
 		return nil, err
 	}
 	key, err := s.store.APIKeys().Get(ctx, name)
@@ -143,7 +143,7 @@ func (s *Service) ListApiKeys(ctx context.Context, req *accountsv1.ListApiKeysRe
 	if err != nil {
 		return nil, err
 	}
-	if err := s.requireSelfOrAdmin(ctx, caller, parent); err != nil {
+	if err := s.requireSelfOrAdmin(ctx, caller, parent, "API keys"); err != nil {
 		return nil, err
 	}
 	list, err := s.pager.Parse(storage.APIKeySchema, parent, req)
@@ -160,7 +160,7 @@ func (s *Service) ListApiKeys(ctx context.Context, req *accountsv1.ListApiKeysRe
 
 func (s *Service) DeleteApiKey(ctx context.Context, req *accountsv1.DeleteApiKeyRequest) (*accountsv1.DeleteApiKeyResponse, error) {
 	name := req.GetName()
-	caller, err := s.authorizeKeyOwner(ctx, "name", name)
+	caller, err := s.authorizeOwner(ctx, "name", apiKeyPattern, "API keys", name)
 	if err != nil {
 		return nil, err
 	}
@@ -186,10 +186,12 @@ func (s *Service) DeleteApiKey(ctx context.Context, req *accountsv1.DeleteApiKey
 	return &accountsv1.DeleteApiKeyResponse{}, nil
 }
 
-// authorizeKeyOwner checks the API key name in the request field named
-// field and requires the caller to be its owner or an admin.
-func (s *Service) authorizeKeyOwner(ctx context.Context, field, name string) (auth.Caller, error) {
-	ids, err := resname.Parse(field, apiKeyPattern, name)
+// authorizeOwner checks the name of a user's child resource, such as an
+// API key, in the request field named field against pattern, and requires
+// the caller to be the user or an admin. what names the resource in
+// errors, such as "API keys".
+func (s *Service) authorizeOwner(ctx context.Context, field, pattern, what, name string) (auth.Caller, error) {
+	ids, err := resname.Parse(field, pattern, name)
 	if err != nil {
 		return auth.Caller{}, err
 	}
@@ -197,14 +199,15 @@ func (s *Service) authorizeKeyOwner(ctx context.Context, field, name string) (au
 	if err != nil {
 		return auth.Caller{}, err
 	}
-	if err := s.requireSelfOrAdmin(ctx, caller, "users/"+ids[0]); err != nil {
+	if err := s.requireSelfOrAdmin(ctx, caller, "users/"+ids[0], what); err != nil {
 		return auth.Caller{}, err
 	}
 	return caller, nil
 }
 
-// requireSelfOrAdmin fails unless the caller is user or an admin.
-func (s *Service) requireSelfOrAdmin(ctx context.Context, caller auth.Caller, user string) error {
+// requireSelfOrAdmin fails unless the caller is user or an admin. what
+// names what is being reached, such as "API keys".
+func (s *Service) requireSelfOrAdmin(ctx context.Context, caller auth.Caller, user, what string) error {
 	if caller.User == user {
 		return nil
 	}
@@ -213,7 +216,7 @@ func (s *Service) requireSelfOrAdmin(ctx context.Context, caller auth.Caller, us
 		return err
 	}
 	if !admin {
-		return errs.New(errs.PermissionDenied, "only %q and admins can see or change these API keys", user)
+		return errs.New(errs.PermissionDenied, "only %q and admins can see or change these %s", user, what)
 	}
 	return nil
 }

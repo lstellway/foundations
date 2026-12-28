@@ -9,24 +9,27 @@ import (
 	"strconv"
 
 	accountsv1 "github.com/lstellway/foundations/gen/accounts/v1"
+	"github.com/lstellway/foundations/platform/accounts"
 	"github.com/lstellway/foundations/platform/auth"
+	"github.com/lstellway/foundations/platform/flagenv"
 )
 
 // The commands below run on the server's machine, against its database,
 // with full rights. They go through the API layer, so its rules still
-// apply.
+// apply. Like serve's, their flags can be set by environment variables,
+// such as PM_DB.
 
 // createUser creates a user, as an admin would.
-func createUser(ctx context.Context, args []string, stdout io.Writer) error {
+func createUser(ctx context.Context, args []string, stdout io.Writer, env lookupEnv) error {
 	flags := flag.NewFlagSet("create-user", flag.ContinueOnError)
 	dbPath := flags.String("db", "", "SQLite database file (required)")
 	email := flags.String("email", "", "the user's email address (required)")
 	name := flags.String("name", "", "the user's display name (required)")
 	admin := flags.Bool("admin", false, "make the user an admin")
-	if err := parse(flags, args, "db", "email", "name"); err != nil {
+	if err := parse(flags, args, env, "db", "email", "name"); err != nil {
 		return err
 	}
-	a, err := openApp(ctx, *dbPath)
+	a, err := openApp(ctx, *dbPath, accounts.Config{})
 	if err != nil {
 		return err
 	}
@@ -55,16 +58,16 @@ func createUser(ctx context.Context, args []string, stdout io.Writer) error {
 
 // createKey creates an API key for a user and prints its secret, alone on
 // stdout so scripts can capture it.
-func createKey(ctx context.Context, args []string, stdout io.Writer) error {
+func createKey(ctx context.Context, args []string, stdout io.Writer, env lookupEnv) error {
 	flags := flag.NewFlagSet("create-key", flag.ContinueOnError)
 	dbPath := flags.String("db", "", "SQLite database file (required)")
 	email := flags.String("email", "", "email address of the user the key acts for (required)")
 	name := flags.String("name", "", "what the key is for, such as \"Laptop agent\" (required)")
 	readOnly := flags.Bool("read-only", false, "only allow the key to read")
-	if err := parse(flags, args, "db", "email", "name"); err != nil {
+	if err := parse(flags, args, env, "db", "email", "name"); err != nil {
 		return err
 	}
-	a, err := openApp(ctx, *dbPath)
+	a, err := openApp(ctx, *dbPath, accounts.Config{})
 	if err != nil {
 		return err
 	}
@@ -90,14 +93,14 @@ func createKey(ctx context.Context, args []string, stdout io.Writer) error {
 }
 
 // adoptProjects moves projects from before workspaces into a workspace.
-func adoptProjects(ctx context.Context, args []string, stdout io.Writer) error {
+func adoptProjects(ctx context.Context, args []string, stdout io.Writer, env lookupEnv) error {
 	flags := flag.NewFlagSet("adopt-projects", flag.ContinueOnError)
 	dbPath := flags.String("db", "", "SQLite database file (required)")
 	workspace := flags.String("workspace", "", `workspace to move the projects into, as "workspaces/..." (required)`)
-	if err := parse(flags, args, "db", "workspace"); err != nil {
+	if err := parse(flags, args, env, "db", "workspace"); err != nil {
 		return err
 	}
-	a, err := openApp(ctx, *dbPath)
+	a, err := openApp(ctx, *dbPath, accounts.Config{})
 	if err != nil {
 		return err
 	}
@@ -123,10 +126,10 @@ func projects(n int) string {
 	return fmt.Sprintf("%d projects", n)
 }
 
-// parse parses a command's flags and fails if any of the required ones
-// is empty.
-func parse(flags *flag.FlagSet, args []string, required ...string) error {
-	if err := flags.Parse(args); err != nil {
+// parse parses a command's flags, and their environment variables, and
+// fails if any of the required ones is empty.
+func parse(flags *flag.FlagSet, args []string, env lookupEnv, required ...string) error {
+	if err := flagenv.Parse(flags, envPrefix, args, env); err != nil {
 		return err
 	}
 	if flags.NArg() > 0 {

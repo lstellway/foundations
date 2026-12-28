@@ -23,6 +23,7 @@ var connectCodes = map[errs.Code]connect.Code{
 	errs.Unauthenticated:    connect.CodeUnauthenticated,
 	errs.Canceled:           connect.CodeCanceled,
 	errs.DeadlineExceeded:   connect.CodeDeadlineExceeded,
+	errs.ResourceExhausted:  connect.CodeResourceExhausted,
 }
 
 // ErrorInterceptor converts errors returned by the API layer into Connect

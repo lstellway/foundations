@@ -1,0 +1,7 @@
+{{define "title"}}{{.Title}}{{end}}
+{{define "content"}}
+<div class="narrow">
+<h1>{{.Title}}</h1>
+{{with .Data}}<p><a href="{{.Href}}">{{.Text}}</a></p>{{end}}
+</div>
+{{end}}

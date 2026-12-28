@@ -6,8 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -20,36 +23,43 @@ import (
 	"github.com/lstellway/foundations/gen/accounts/v1/accountsv1connect"
 	pmv1 "github.com/lstellway/foundations/gen/pm/v1"
 	"github.com/lstellway/foundations/gen/pm/v1/pmv1connect"
+	"github.com/lstellway/foundations/platform/accounts"
 	"github.com/lstellway/foundations/platform/apitest"
 	"github.com/lstellway/foundations/platform/auth"
+	"github.com/lstellway/foundations/platform/web"
 )
 
 // testServer is the whole server, with data in memory and an admin to act
 // as.
 type testServer struct {
-	t        *testing.T
-	app      *app
-	srv      *httptest.Server
-	adminKey string
-	ws       string // The admin's personal workspace.
+	t             *testing.T
+	app           *app
+	srv           *httptest.Server
+	site          *web.Site
+	adminKey      string
+	adminPassword string
+	ws            string // The admin's personal workspace.
 }
 
 func newTestServer(t *testing.T) *testServer {
 	t.Helper()
-	a, err := openApp(t.Context(), "")
+	a, err := openApp(t.Context(), "", accounts.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := a.createDevAdmin(auth.NewContext(t.Context(), auth.SystemCaller))
+	admin, err := a.createDevAdmin(auth.NewContext(t.Context(), auth.SystemCaller))
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewUnstartedServer(newHandler(a))
+	srv := httptest.NewUnstartedServer(nil)
+	site := &web.Site{Name: "pm", URL: &url.URL{Scheme: "https", Host: srv.Listener.Addr().String()}}
+	srv.Config.Handler = newHandler(a, site)
 	srv.EnableHTTP2 = true // gRPC requires HTTP/2.
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
 
-	s := &testServer{t: t, app: a, srv: srv, adminKey: key}
+	s := &testServer{t: t, app: a, srv: srv, site: site, adminKey: admin.apiKey, adminPassword: admin.password}
+	key := admin.apiKey
 	workspaces, err := accountsv1connect.NewWorkspaceServiceClient(s.client(key), srv.URL).
 		ListWorkspaces(t.Context(), &accountsv1.ListWorkspacesRequest{})
 	if err != nil {
@@ -429,7 +439,7 @@ func TestCommands(t *testing.T) {
 	runOK := func(args ...string) string {
 		t.Helper()
 		var out bytes.Buffer
-		if err := run(ctx, args, &out); err != nil {
+		if err := run(ctx, args, &out, noEnv); err != nil {
 			t.Fatalf("pm-server %s: %v", strings.Join(args, " "), err)
 		}
 		return out.String()
@@ -441,7 +451,7 @@ func TestCommands(t *testing.T) {
 	}
 	secret := strings.TrimSpace(runOK("create-key", "-db", db, "-email", "admin@example.com", "-name", "Laptop", "-read-only"))
 
-	a, err := openApp(ctx, db)
+	a, err := openApp(ctx, db, accounts.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -465,8 +475,164 @@ func TestCommands(t *testing.T) {
 		{"adopt-projects", "-db", db, "-workspace", "workspaces/missing"},
 		{"bogus"},
 	} {
-		if err := run(context.Background(), args, new(bytes.Buffer)); err == nil {
+		if err := run(context.Background(), args, new(bytes.Buffer), noEnv); err == nil {
 			t.Errorf("pm-server %s succeeded", strings.Join(args, " "))
 		}
+	}
+}
+
+func noEnv(string) (string, bool) { return "", false }
+
+func envOf(m map[string]string) lookupEnv {
+	return func(k string) (string, bool) { v, ok := m[k]; return v, ok }
+}
+
+// TestBrowserSignIn signs in on the pages and uses the session cookie with
+// the API, as pages that call the API would.
+func TestBrowserSignIn(t *testing.T) {
+	s := newTestServer(t)
+	ctx := t.Context()
+	jar, _ := cookiejar.New(nil)
+	browser := *s.srv.Client()
+	browser.Jar = jar
+	browser.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
+	resp, err := browser.PostForm(s.srv.URL+"/sign-in", url.Values{
+		"email": {devAdminEmail}, "password": {s.adminPassword}, "next": {"/account"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/account" {
+		t.Fatalf("sign in: status %d to %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	cookies := jar.Cookies(&url.URL{Scheme: "https", Host: s.site.URL.Host})
+	if len(cookies) != 1 || cookies[0].Name != "__Host-session" {
+		t.Fatalf("cookies = %v, want __Host-session over HTTPS", cookies)
+	}
+
+	// The cookie works with the API, from the server's own pages.
+	me, err := accountsv1connect.NewUserServiceClient(&browser, s.srv.URL).GetUser(ctx, &accountsv1.GetUserRequest{Name: "users/me"})
+	if err != nil || me.GetUser().GetEmail() != devAdminEmail {
+		t.Errorf("users/me with the session cookie = %v, %v", me.GetUser(), err)
+	}
+	sessions, err := accountsv1connect.NewSessionServiceClient(&browser, s.srv.URL).ListSessions(ctx, &accountsv1.ListSessionsRequest{Parent: "users/me"})
+	if err != nil || len(sessions.GetSessions()) != 1 {
+		t.Errorf("ListSessions with the session cookie = %v, %v; want this session", sessions.GetSessions(), err)
+	}
+
+	// A page on another site cannot use it to change anything.
+	req, _ := http.NewRequestWithContext(ctx, "POST", s.srv.URL+"/accounts.v1.WorkspaceService/CreateWorkspace",
+		strings.NewReader(`{"workspace": {"displayName": "Planted"}}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", "https://evil.example")
+	resp, err = browser.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("cross-origin API call with the cookie: status %d, want 403", resp.StatusCode)
+	}
+
+	// MCP takes API keys only.
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "v0"}, nil).Connect(ctx,
+		&mcp.StreamableClientTransport{Endpoint: s.srv.URL + "/mcp", HTTPClient: &browser}, nil)
+	if err == nil {
+		session.Close()
+		t.Error("MCP connected with only a session cookie")
+	}
+
+	// "/" leads to the account page for now.
+	resp, err = browser.Get(s.srv.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.Header.Get("Location") != "/account" {
+		t.Errorf("/ redirects to %q, want /account", resp.Header.Get("Location"))
+	}
+}
+
+func TestParseServe(t *testing.T) {
+	cfg, err := parseServe(nil, noEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.addr != "localhost:8080" || cfg.site.URL.String() != "http://localhost:8080" || cfg.site.Secure() ||
+		cfg.accounts != (accounts.Config{}) || cfg.db != "" {
+		t.Errorf("defaults = %+v, site %+v", cfg, cfg.site)
+	}
+
+	cfg, err = parseServe([]string{"-registration", "open"}, envOf(map[string]string{
+		"PM_ADDR": ":9000", "PM_URL": "https://pm.example.com/", "PM_PASSWORDS": "false",
+		"PM_REGISTRATION": "closed", "PM_CLIENT_IP_HEADER": "X-Forwarded-For", "PM_DB": "pm.db",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := accounts.Config{Registration: accounts.RegistrationOpen, PasswordsOff: true}
+	if cfg.addr != ":9000" || cfg.site.URL.String() != "https://pm.example.com" || cfg.site.SessionCookie() != "__Host-session" ||
+		cfg.accounts != want || cfg.site.AddressHeader != "X-Forwarded-For" || cfg.db != "pm.db" {
+		t.Errorf("from env and flags = %+v, site %+v", cfg, cfg.site)
+	}
+	if cfg, _ := parseServe([]string{"-addr", ":9000"}, noEnv); cfg.site.URL.String() != "http://localhost:9000" {
+		t.Errorf("url from -addr :9000 = %v", cfg.site.URL)
+	}
+
+	for _, args := range [][]string{
+		{"-url", "pm.example.com"},
+		{"-url", "ftp://pm.example.com"},
+		{"-url", "https://pm.example.com/pm"},
+		{"-url", "https://pm.example.com?x=1"},
+		{"-registration", "invite"},
+		{"-addr", "nonsense"},
+		{"stray"},
+	} {
+		if _, err := parseServe(args, noEnv); err == nil {
+			t.Errorf("parseServe(%q) succeeded", args)
+		}
+	}
+	if _, err := parseServe(nil, envOf(map[string]string{"PM_PASSWORDS": "maybe"})); err == nil || !strings.Contains(err.Error(), "PM_PASSWORDS") {
+		t.Errorf("bad PM_PASSWORDS: %v, want an error naming it", err)
+	}
+}
+
+// TestCommandsReadEnv checks that commands take flags from the environment.
+func TestCommandsReadEnv(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "pm.db")
+	var out bytes.Buffer
+	err := run(t.Context(), []string{"create-user", "-email", "a@example.com", "-name", "A"}, &out, envOf(map[string]string{"PM_DB": db}))
+	if err != nil || !strings.Contains(out.String(), "a@example.com") {
+		t.Errorf("create-user with PM_DB: %v, printed %q", err, out.String())
+	}
+}
+
+// TestSetupLink starts a server on an empty database the way an
+// administrator would, and follows the setup link it logs.
+func TestSetupLink(t *testing.T) {
+	cfg, err := parseServe([]string{"-db", filepath.Join(t.TempDir(), "pm.db"), "-url", "https://pm.example.com"}, noEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := openApp(t.Context(), cfg.db, cfg.accounts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.close()
+	var logs bytes.Buffer
+	defer slog.SetDefault(slog.Default())
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	if err := a.greet(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	_, after, ok := strings.Cut(logs.String(), `link="https://pm.example.com/setup?token=`)
+	if !ok {
+		t.Fatalf("no setup link in the log:\n%s", logs.String())
+	}
+	token, _, _ := strings.Cut(after, `"`)
+	if err := a.accounts.CheckSetup(t.Context(), token); err != nil {
+		t.Errorf("the logged link does not work: %v", err)
 	}
 }

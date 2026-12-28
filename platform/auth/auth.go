@@ -19,7 +19,7 @@ type Caller struct {
 	// User is the user's resource name, "users/{user}". Empty for System.
 	User string
 	// Credential is the resource name of the credential the request
-	// presented, such as an API key's. Empty for System.
+	// presented: an API key's or a session's. Empty for System.
 	Credential string
 	// ReadOnly is set when the credential may only read.
 	ReadOnly bool
@@ -103,7 +103,7 @@ func Require(ctx context.Context) (Caller, error) {
 	o, ok := ctx.Value(outcomeKey{}).(outcome)
 	switch {
 	case !ok:
-		return Caller{}, errs.New(errs.Unauthenticated, `sign in required: send an API key in the Authorization header as "Bearer <API key>"`)
+		return Caller{}, errs.New(errs.Unauthenticated, `sign in required: send an API key in the Authorization header as "Bearer <API key>", or sign in from a browser`)
 	case o.err != nil:
 		return Caller{}, o.err
 	default:

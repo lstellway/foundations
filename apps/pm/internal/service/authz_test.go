@@ -27,7 +27,7 @@ func newWorld(t *testing.T) *world {
 	db := new(memdb.DB)
 	store := memory.New(db)
 	pager := newPager(t)
-	acc := accounts.New(accountsmemory.New(db), pager, NewContent(store))
+	acc := accounts.New(accountsmemory.New(db), pager, accounts.Config{}, NewContent(store))
 	return &world{t: t, accounts: acc, projects: NewProjects(store, acc, pager), issues: NewIssues(store, acc, pager)}
 }
 
