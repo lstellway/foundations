@@ -6,7 +6,7 @@
 //	pm-server -addr localhost:8080 -db pm.db -url https://pm.example.com
 //	pm-server create-user -db pm.db -email you@example.com -name "Your Name" -admin
 //	pm-server create-key -db pm.db -email you@example.com -name "Laptop"
-//	pm-server reset-link -db pm.db -email you@example.com -url https://pm.example.com
+//	pm-server password-link -db pm.db -email you@example.com -url https://pm.example.com
 //	pm-server adopt-projects -db pm.db -workspace workspaces/...
 //
 // Every flag can also be set by an environment variable: PM_ and the
@@ -92,12 +92,12 @@ func run(ctx context.Context, args []string, stdout io.Writer, env lookupEnv) er
 		return createUser(ctx, args, stdout, env)
 	case "create-key":
 		return createKey(ctx, args, stdout, env)
-	case "reset-link":
-		return resetLink(ctx, args, stdout, env)
+	case "password-link":
+		return passwordLink(ctx, args, stdout, env)
 	case "adopt-projects":
 		return adoptProjects(ctx, args, stdout, env)
 	default:
-		return fmt.Errorf("unknown command %q; want serve, create-user, create-key, reset-link or adopt-projects", command)
+		return fmt.Errorf("unknown command %q; want serve, create-user, create-key, password-link or adopt-projects", command)
 	}
 }
 

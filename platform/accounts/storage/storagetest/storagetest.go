@@ -490,6 +490,8 @@ func testPasswordLinks(t *testing.T, s storage.Store) {
 	other := storage.PasswordLink{User: user(2).GetName(), ExpireTime: epoch}
 	assertErr(t, links.Set(ctx, other, "hash 2"), storage.ErrAlreadyExists)
 	assertErr(t, links.Set(ctx, storage.PasswordLink{User: user(9).GetName(), ExpireTime: epoch}, "hash 9"), storage.ErrNotFound)
+	// Both at once: the used hash is reported.
+	assertErr(t, links.Set(ctx, storage.PasswordLink{User: user(9).GetName(), ExpireTime: epoch}, "hash 2"), storage.ErrAlreadyExists)
 	must(t, links.Set(ctx, other, "hash 3"))
 
 	must(t, links.Delete(ctx, user(1).GetName()))
@@ -665,6 +667,8 @@ func testAtomicCommit(t *testing.T, s storage.Store) {
 func testAtomicRollback(t *testing.T, s storage.Store) {
 	setup(t, s)
 	must(t, s.Members().Create(t.Context(), member(1, 1, accountsv1.Member_ROLE_OWNER)))
+	must(t, s.PasswordLinks().Set(t.Context(), keptLink, "kept hash"))
+	must(t, s.PasswordLinks().Set(t.Context(), deletedLink, "deleted hash"))
 
 	err := s.Atomic(t.Context(), func(ctx context.Context) error {
 		must(t, s.Users().Create(ctx, user(4)))
@@ -675,6 +679,8 @@ func testAtomicRollback(t *testing.T, s storage.Store) {
 		must(t, s.APIKeys().Create(ctx, apiKey(1, 1), hash(1, 1)))
 		must(t, s.Passwords().Set(ctx, user(1).GetName(), "hash"))
 		must(t, s.PasswordLinks().Set(ctx, storage.PasswordLink{User: user(1).GetName(), ExpireTime: epoch}, "hash"))
+		must(t, s.PasswordLinks().Set(ctx, storage.PasswordLink{User: keptLink.User, ExpireTime: epoch}, "replacing hash"))
+		must(t, s.PasswordLinks().Delete(ctx, deletedLink.User))
 		must(t, s.Sessions().Create(ctx, session(1, 1), sessionHash(1, 1)))
 		return errBoom
 	})
@@ -703,6 +709,13 @@ func testAtomicRollbackPanic(t *testing.T, s storage.Store) {
 	get[*accountsv1.Member](t)(s.Members().Get(t.Context(), member(1, 1, 0).GetName()))
 }
 
+// keptLink and deletedLink are password links that testAtomicRollback's
+// unit of work replaces and deletes.
+var (
+	keptLink    = storage.PasswordLink{User: user(2).GetName(), ExpireTime: epoch.Add(time.Hour)}
+	deletedLink = storage.PasswordLink{User: user(3).GetName(), ExpireTime: epoch.Add(time.Hour)}
+)
+
 // checkRolledBack checks the data testAtomicRollback's unit of work changed.
 func checkRolledBack(t *testing.T, s storage.Store) {
 	t.Helper()
@@ -718,6 +731,10 @@ func checkRolledBack(t *testing.T, s storage.Store) {
 	assertErr(t, err, storage.ErrNotFound)
 	_, err = s.PasswordLinks().GetBySecretHash(ctx, "hash")
 	assertErr(t, err, storage.ErrNotFound)
+	_, err = s.PasswordLinks().GetBySecretHash(ctx, "replacing hash")
+	assertErr(t, err, storage.ErrNotFound)
+	assertEqual(t, get[storage.PasswordLink](t)(s.PasswordLinks().GetBySecretHash(ctx, "kept hash")), keptLink)
+	assertEqual(t, get[storage.PasswordLink](t)(s.PasswordLinks().GetBySecretHash(ctx, "deleted hash")), deletedLink)
 	_, err = s.Sessions().Get(ctx, session(1, 1).GetName())
 	assertErr(t, err, storage.ErrNotFound)
 }

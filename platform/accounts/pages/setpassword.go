@@ -32,7 +32,7 @@ func (p *Pages) postSetPassword(w http.ResponseWriter, r *http.Request) {
 		var secret string
 		secret, err = p.acc.UsePasswordLink(r.Context(), token, r.PostForm.Get("password"), p.client(r))
 		if err == nil {
-			p.startSession(w, r, secret, profilePath+"?done=password")
+			p.startSession(w, r, secret, profilePath+"?done=password-set")
 			return
 		}
 	}

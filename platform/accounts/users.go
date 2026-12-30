@@ -198,13 +198,12 @@ func (s *Service) UpdateUser(ctx context.Context, req *accountsv1.UpdateUserRequ
 		if err := validation.Check("user", user); err != nil {
 			return err
 		}
+		if before.GetAdmin() && !user.GetAdmin() && name == caller.User {
+			return errs.New(errs.PermissionDenied, "you can't remove your own admin role; ask another admin")
+		}
 		if isActiveAdmin(before) && !isActiveAdmin(user) {
-			n, err := s.store.Users().CountActiveAdmins(ctx)
-			if err != nil {
-				return fmt.Errorf("count admins: %w", err)
-			}
-			if n <= 1 {
-				return errs.New(errs.FailedPrecondition, "%q is the last active admin; make another user an admin first", name)
+			if err := s.requireAnotherAdmin(ctx, before); err != nil {
+				return err
 			}
 		}
 		user.UpdateTime = timestamppb.New(s.now())
@@ -215,6 +214,12 @@ func (s *Service) UpdateUser(ctx context.Context, req *accountsv1.UpdateUserRequ
 		}
 		if err != nil {
 			return fmt.Errorf("update user: %w", err)
+		}
+		if user.GetEmail() != before.GetEmail() {
+			// A link sent to the old address must not work.
+			if err := s.endPasswordLink(ctx, name); err != nil {
+				return err
+			}
 		}
 		updated = user
 		return nil
@@ -270,13 +275,13 @@ func (s *Service) setUserState(ctx context.Context, name, etag string, state acc
 			updated = user // Already there: keep the etag so others' stay valid.
 			return nil
 		}
+		disabling := state == accountsv1.User_STATE_DISABLED
+		if disabling && name == caller.User {
+			return errs.New(errs.PermissionDenied, "you can't disable yourself; ask another admin")
+		}
 		if isActiveAdmin(user) {
-			n, err := s.store.Users().CountActiveAdmins(ctx)
-			if err != nil {
-				return fmt.Errorf("count admins: %w", err)
-			}
-			if n <= 1 {
-				return errs.New(errs.FailedPrecondition, "%q is the last active admin; make another user an admin first", name)
+			if err := s.requireAnotherAdmin(ctx, user); err != nil {
+				return err
 			}
 		}
 		user.State = state
@@ -285,6 +290,13 @@ func (s *Service) setUserState(ctx context.Context, name, etag string, state acc
 		if err := s.store.Users().Update(ctx, user); err != nil {
 			return fmt.Errorf("update user: %w", err)
 		}
+		if disabling {
+			// Their password link ends, so enabling them later does not
+			// bring it back.
+			if err := s.endPasswordLink(ctx, name); err != nil {
+				return err
+			}
+		}
 		updated = user
 		return nil
 	})
@@ -292,6 +304,18 @@ func (s *Service) setUserState(ctx context.Context, name, etag string, state acc
 		return nil, err
 	}
 	return updated, nil
+}
+
+// requireAnotherAdmin fails if user, an active admin, is the only one.
+func (s *Service) requireAnotherAdmin(ctx context.Context, user *accountsv1.User) error {
+	n, err := s.store.Users().CountActiveAdmins(ctx)
+	if err != nil {
+		return fmt.Errorf("count admins: %w", err)
+	}
+	if n <= 1 {
+		return errs.New(errs.FailedPrecondition, "%s is the last active admin; make someone else an admin first", user.GetDisplayName())
+	}
+	return nil
 }
 
 func isActiveAdmin(u *accountsv1.User) bool {

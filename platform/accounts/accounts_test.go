@@ -270,9 +270,12 @@ func TestUpdateUser(t *testing.T) {
 	_, err = update(f.as(member), &accountsv1.User{Name: "users/me", DisplayName: "Old", Etag: "stale"})
 	wantCode(t, err, errs.Aborted)
 
-	// The last active admin cannot be demoted.
-	_, err = update(f.as(admin), &accountsv1.User{Name: admin.GetName()}, "admin")
+	// The last active admin cannot be demoted, and admins cannot demote
+	// themselves.
+	_, err = update(f.system(), &accountsv1.User{Name: admin.GetName()}, "admin")
 	wantCode(t, err, errs.FailedPrecondition)
+	_, err = update(f.as(admin), &accountsv1.User{Name: "users/me"}, "admin")
+	wantCode(t, err, errs.PermissionDenied)
 	// State changes only through DisableUser and EnableUser.
 	_, err = update(f.as(admin), &accountsv1.User{Name: member.GetName()}, "state")
 	wantCode(t, err, errs.InvalidArgument)
@@ -284,6 +287,8 @@ func TestUpdateUser(t *testing.T) {
 		t.Errorf("admin update = %v", promoted)
 	}
 	_, err = update(f.as(admin), &accountsv1.User{Name: admin.GetName()}, "admin")
+	wantCode(t, err, errs.PermissionDenied) // Still themselves, though another admin exists.
+	_, err = update(f.as(member), &accountsv1.User{Name: admin.GetName()}, "admin")
 	if err != nil {
 		t.Errorf("demoting an admin when another exists: %v", err)
 	}
@@ -328,9 +333,15 @@ func TestDisableAndEnableUser(t *testing.T) {
 		t.Errorf("enabled = %v; want STATE_ACTIVE", enabled)
 	}
 
-	// The last active admin cannot be disabled, even by themselves.
-	_, err = disable(f.as(admin), "users/me", "")
+	// The last active admin cannot be disabled, and admins cannot disable
+	// themselves.
+	_, err = disable(f.system(), admin.GetName(), "")
 	wantCode(t, err, errs.FailedPrecondition)
+	must[*accountsv1.UpdateUserResponse](t)(f.s.UpdateUser(f.as(admin), &accountsv1.UpdateUserRequest{
+		User: &accountsv1.User{Name: member.GetName(), Admin: true}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"admin"}},
+	}))
+	_, err = disable(f.as(admin), "users/me", "")
+	wantCode(t, err, errs.PermissionDenied)
 }
 
 func TestAuthorize(t *testing.T) {

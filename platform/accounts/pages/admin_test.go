@@ -1,9 +1,11 @@
 package pages
 
 import (
+	"fmt"
 	"html"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -30,7 +32,8 @@ func (s *server) createUser(email string, admin bool) *accountsv1.User {
 // token.
 func (s *server) passwordLink(body string) (path, token string) {
 	s.t.Helper()
-	link := html.UnescapeString(s.find(body, `value="([^"]+)" readonly aria-label="Password link"`))
+	input := s.find(body, `(<input[^>]*id="password-link"[^>]*>)`)
+	link := html.UnescapeString(s.find(input, `value="([^"]+)"`))
 	u, err := url.Parse(link)
 	if err != nil || !strings.HasPrefix(link, s.srv.URL+"/set-password?token=") {
 		s.t.Fatalf("password link %q is not on this site", link)
@@ -43,23 +46,23 @@ func TestAdminAddsUser(t *testing.T) {
 	s.createUser("admin@example.com", true)
 	b := s.browser()
 	s.signIn(b, "admin@example.com", password)
-	s.want(s.do(b, "GET", "/admin/users", nil), http.StatusOK, "", "<td>admin@example.com</td>")
+	s.want(s.do(b, "GET", "/admin/users", nil), http.StatusOK, "", "Add a user")
 
 	s.want(s.do(b, "POST", "/admin/users", url.Values{"display_name": {"Dee"}, "email": {"admin@example.com"}}),
 		http.StatusConflict, "", "already exists")
 	r := s.do(b, "POST", "/admin/users", url.Values{"display_name": {"Dee"}, "email": {"dee@example.com"}})
-	s.want(r, http.StatusOK, "", "Password link for Dee")
+	s.want(r, http.StatusOK, "", "Dee is added. Send them this link")
 	link, token := s.passwordLink(r.body)
-	s.want(s.do(b, "GET", "/admin/users", nil), http.StatusOK, "", "<td>dee@example.com</td>")
+	s.want(s.do(b, "GET", "/admin/users", nil), http.StatusOK, "", "dee@example.com")
 
 	// Dee opens the link in her own browser, sets a password and is in.
 	dee := s.browser()
-	s.want(s.do(dee, "GET", link, nil), http.StatusOK, "", "For dee@example.com.")
+	s.want(s.do(dee, "GET", link, nil), http.StatusOK, "", "sign in with dee@example.com")
 	s.want(s.do(dee, "POST", "/set-password", url.Values{"token": {token}, "password": {"short"}}),
 		http.StatusBadRequest, "", "at least 12 characters")
 	s.want(s.do(dee, "POST", "/set-password", url.Values{"token": {token}, "password": {password}}),
-		http.StatusSeeOther, "/account?done=password", "")
-	s.want(s.do(dee, "GET", "/account", nil), http.StatusOK, "", "dee@example.com")
+		http.StatusSeeOther, "/account?done=password-set", "")
+	s.want(s.do(dee, "GET", "/account?done=password-set", nil), http.StatusOK, "", "Your password is set")
 	s.signIn(s.browser(), "dee@example.com", password)
 
 	// The link works once.
@@ -94,21 +97,21 @@ func TestAdminUserPage(t *testing.T) {
 
 	// Disabling signs her out; enabling lets her sign in again.
 	s.want(s.do(b, "POST", page+"/disable", url.Values{}), http.StatusSeeOther, page+"?done=disabled", "")
-	s.want(s.do(b, "GET", page, nil), http.StatusOK, "", `<span class="badge">Disabled</span>`)
+	s.want(s.do(b, "GET", page, nil), http.StatusOK, "", "Enable them to make a password link.")
 	s.want(s.do(eveBrowser, "GET", "/account", nil), http.StatusSeeOther, "/sign-in?next=%2Faccount", "")
 	s.want(s.do(b, "POST", page+"/password-link", url.Values{}), http.StatusConflict, "", "enable them first")
 	s.want(s.do(b, "POST", page+"/enable", url.Values{}), http.StatusSeeOther, page+"?done=enabled", "")
 	s.signIn(eveBrowser, "eve@example.org", password)
 
-	// A reset link signs her out everywhere once she uses it.
+	// A password link signs her out everywhere once she uses it.
 	r := s.do(b, "POST", page+"/password-link", url.Values{})
 	s.want(r, http.StatusOK, "", "Password link for Eve")
 	link, token := s.passwordLink(r.body)
 	other := s.browser()
-	s.want(s.do(other, "GET", link, nil), http.StatusOK, "", "For eve@example.org.")
+	s.want(s.do(other, "GET", link, nil), http.StatusOK, "", "sign in with eve@example.org")
 	const newPassword = "a brand new password"
 	s.want(s.do(other, "POST", "/set-password", url.Values{"token": {token}, "password": {newPassword}}),
-		http.StatusSeeOther, "/account?done=password", "")
+		http.StatusSeeOther, "/account?done=password-set", "")
 	s.want(s.do(eveBrowser, "GET", "/account", nil), http.StatusSeeOther, "/sign-in?next=%2Faccount", "")
 	s.signIn(eveBrowser, "eve@example.org", newPassword)
 
@@ -116,6 +119,26 @@ func TestAdminUserPage(t *testing.T) {
 	r = s.do(b, "POST", page+"/password-link", url.Values{})
 	link, _ = s.passwordLink(r.body)
 	s.want(s.do(b, "GET", link, nil), http.StatusOK, "", "You are signed in as admin@example.com.")
+}
+
+func TestAdminOwnPage(t *testing.T) {
+	s := newServer(t, accounts.Config{})
+	admin := s.createUser("admin@example.com", true)
+	s.createUser("other@example.com", true)
+	page := "/admin/users/" + lastSegment(admin.GetName())
+	b := s.browser()
+	s.signIn(b, "admin@example.com", password)
+
+	r := s.do(b, "GET", page, nil)
+	s.want(r, http.StatusOK, "", "remove your own admin role or disable yourself")
+	for _, action := range []string{"/admin", "/disable"} {
+		if strings.Contains(r.body, `action="`+page+action+`"`) {
+			t.Errorf("their own page offers %s", action)
+		}
+	}
+	// The service refuses it too.
+	s.want(s.do(b, "POST", page+"/disable", url.Values{}), http.StatusForbidden, "", "disable yourself")
+	s.want(s.do(b, "POST", page+"/admin", url.Values{"admin": {"off"}}), http.StatusForbidden, "", "your own admin role")
 }
 
 func TestAdminPagesNeedAnAdmin(t *testing.T) {
@@ -127,7 +150,7 @@ func TestAdminPagesNeedAnAdmin(t *testing.T) {
 	page := "/admin/users/" + lastSegment(admin.GetName())
 
 	s.want(s.do(b, "GET", "/admin/users", nil), http.StatusForbidden, "", "only admins")
-	s.want(s.do(b, "GET", page, nil), http.StatusForbidden, "", "Only admins")
+	s.want(s.do(b, "GET", page, nil), http.StatusForbidden, "", "only admins")
 	for _, path := range []string{"/admin/users", page + "/profile", page + "/admin", page + "/disable", page + "/enable", page + "/password-link"} {
 		r := s.do(b, "POST", path, url.Values{"display_name": {"Mo"}, "email": {"mo@example.org"}, "admin": {"on"}})
 		if r.status != http.StatusForbidden {
@@ -138,8 +161,19 @@ func TestAdminPagesNeedAnAdmin(t *testing.T) {
 		t.Error("a member's header links to the users page")
 	}
 	// Nothing changed.
-	s.signIn(s.browser(), "admin@example.com", password)
-	s.signIn(s.browser(), "mo@example.com", password)
+	sys := auth.NewContext(t.Context(), auth.SystemCaller)
+	users, err := s.acc.ListUsers(sys, &accountsv1.ListUsersRequest{OrderBy: "email"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, u := range users.GetUsers() {
+		got = append(got, fmt.Sprintf("%s admin=%t %s", u.GetEmail(), u.GetAdmin(), u.GetState()))
+	}
+	want := []string{"admin@example.com admin=true STATE_ACTIVE", "mo@example.com admin=false STATE_ACTIVE"}
+	if !slices.Equal(got, want) {
+		t.Errorf("after a member's posts, users = %q, want %q", got, want)
+	}
 
 	// Signed-out browsers go to sign in, and come back.
 	s.want(s.do(s.browser(), "GET", "/admin/users", nil), http.StatusSeeOther, "/sign-in?next=%2Fadmin%2Fusers", "")

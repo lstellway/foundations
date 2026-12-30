@@ -16,7 +16,7 @@ go run ./apps/pm/cmd/pm-server -db pm.db   # omit -db for an in-memory store
 make run               # pm-server with the settings in .env (see .env.example)
 go run ./apps/pm/cmd/pm-server create-user -db pm.db -email you@example.com -name You -admin
 go run ./apps/pm/cmd/pm-server create-key -db pm.db -email you@example.com -name Laptop
-go run ./apps/pm/cmd/pm-server reset-link -db pm.db -email you@example.com   # link to set a password
+go run ./apps/pm/cmd/pm-server password-link -db pm.db -email you@example.com   # link to set a password
 ```
 
 Without `-db`, the server logs a throwaway admin's password and API key. Send

@@ -28,16 +28,17 @@ comes next and why. Update it when a decision changes or a stage ships.
   was rejected: people would have to run two services just to try one app.
 - **Audience is self-hosters.** The app must work right after install with
   nothing else to set up.
-- **Registration setting:** `closed` (default: admins add users) or `open` (anyone who can reach the server may sign up). Each
-  outside provider also gets its own "create accounts on first sign-in"
-  switch, so someone running Authentik can admit whoever it accepts while
-  password sign-up stays closed.
+- **Registration setting:** `closed` (default: admins add users) or `open`
+  (anyone who can reach the server may sign up). Each outside provider also
+  gets its own "create accounts on first sign-in" switch, so someone running
+  Authentik can admit whoever it accepts while password sign-up stays
+  closed.
 - **Passwords and outside providers, both.** Passwords so it works with no
   setup; OpenID Connect so one piece of code covers Authentik, Authelia,
   Pocket ID, Keycloak and Google. Admins can turn passwords off.
-- **First admin:** today it's `pm-server create-user -admin`. Stage 2 adds a
-  one-time setup link printed to the log when the server starts with no users.
-  This is safer than "the first person to sign up becomes admin".
+- **First admin:** a one-time setup link, printed to the log when the server
+  starts with no users, or `pm-server create-user -admin`. This is safer than
+  "the first person to sign up becomes admin".
 - **Invites are postponed; admins add people.** Invites were to let owners
   add members by email with the same answer whether or not the email has an
   account. That's why `LookupUser` was removed and `ListUsers` is admin-only.
@@ -54,9 +55,9 @@ comes next and why. Update it when a decision changes or a stage ships.
   services and translate, never decide.
 - **Signing in happens only on the pages.** Turning a password or a
   provider sign-in into a session is a service method the pages call, not an
-  API method: programs keep using API keys. Sessions and invites are API
-  resources (list and revoke your sessions; create, list and revoke
-  invites). A sign-in API method can be added later without breaking anyone.
+  API method: programs keep using API keys. Sessions are an API resource
+  (list and revoke your sessions), and so will invites be when they come. A
+  sign-in API method can be added later without breaking anyone.
 - **Sessions** last 30 days from their last use. A session cookie also
   authenticates API calls, so pages may call the API later.
 - **Settings are flags, each with a matching environment variable**
@@ -75,7 +76,7 @@ comes next and why. Update it when a decision changes or a stage ships.
 2. ~~Your account: API keys, sessions, display name and password pages.~~
    Done.
 3. ~~Admin users page, password links (for new accounts and resets) and
-   `pm-server reset-link`.~~ Done.
+   `pm-server password-link`.~~ Done.
 4. The workspace members page.
 5. Outside providers (OpenID Connect).
 6. pm's projects and issues pages.

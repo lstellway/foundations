@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -18,10 +19,11 @@ import (
 // make one for each person they add, and whenever someone forgets their
 // password, and hand it over themselves: the server sends no email. Like
 // signing in, these methods are for the pages and the server's own tools,
-// not the API.
+// not the API. Making and using one is logged, never with its secret: an
+// admin can take over an account with one, and the log says who did.
 
-// PasswordLinkLife is how long a password link works.
-const PasswordLinkLife = 24 * time.Hour
+// passwordLinkLife is how long a password link works.
+const passwordLinkLife = 24 * time.Hour
 
 // passwordLinkPrefix starts every password link secret.
 const passwordLinkPrefix = secretPrefix + "password_"
@@ -31,46 +33,58 @@ const passwordLinkPrefix = secretPrefix + "password_"
 var errBadPasswordLink = errs.New(errs.PermissionDenied,
 	"this link has expired or was already used; ask an admin for a new one")
 
-// CreatePasswordLink returns the secret of a link that sets user's
-// password, and when the link stops working. It works once. Making a new
-// one for the same user ends the old one. Only admins may.
-func (s *Service) CreatePasswordLink(ctx context.Context, user string) (string, time.Time, error) {
+// A PasswordLink is a password link just made.
+type PasswordLink struct {
+	// Secret goes in the link. It is shown this once.
+	Secret string
+	// User is whose password the link sets.
+	User *accountsv1.User
+	// ExpireTime is when the link stops working.
+	ExpireTime time.Time
+}
+
+// CreatePasswordLink makes a link that sets user's password. It works
+// once. Making a new one for the same user ends the old one. Only admins
+// may.
+func (s *Service) CreatePasswordLink(ctx context.Context, user string) (PasswordLink, error) {
 	caller, err := auth.Require(ctx)
 	if err != nil {
-		return "", time.Time{}, err
+		return PasswordLink{}, err
 	}
 	if err := requireWrite(caller); err != nil {
-		return "", time.Time{}, err
+		return PasswordLink{}, err
 	}
 	if err := s.requireAdmin(ctx, caller); err != nil {
-		return "", time.Time{}, err
+		return PasswordLink{}, err
 	}
 	name, err := userName(caller, "user", user)
 	if err != nil {
-		return "", time.Time{}, err
+		return PasswordLink{}, err
 	}
 	if err := s.requirePasswords(); err != nil {
-		return "", time.Time{}, err
+		return PasswordLink{}, err
 	}
-	secret := passwordLinkPrefix + rand.Text()
-	link := storage.PasswordLink{User: name, ExpireTime: s.now().Add(PasswordLinkLife)}
+	link := PasswordLink{Secret: passwordLinkPrefix + rand.Text(), ExpireTime: s.now().Add(passwordLinkLife)}
 	err = s.store.Atomic(ctx, func(ctx context.Context) error {
 		u, err := s.store.Users().Get(ctx, name)
 		if err != nil {
 			return notFound(err, "user", name, "get user")
 		}
-		if u.GetState() != accountsv1.User_STATE_ACTIVE {
-			return errs.New(errs.FailedPrecondition, "%q is disabled; enable them first", name)
+		link.User = u
+		if link.User.GetState() != accountsv1.User_STATE_ACTIVE {
+			return errs.New(errs.FailedPrecondition, "%s is disabled; enable them first", link.User.GetDisplayName())
 		}
-		if err := s.store.PasswordLinks().Set(ctx, link, hashSecret(secret)); err != nil {
+		stored := storage.PasswordLink{User: name, ExpireTime: link.ExpireTime}
+		if err := s.store.PasswordLinks().Set(ctx, stored, hashSecret(link.Secret)); err != nil {
 			return fmt.Errorf("set password link: %w", err)
 		}
 		return nil
 	})
 	if err != nil {
-		return "", time.Time{}, err
+		return PasswordLink{}, err
 	}
-	return secret, link.ExpireTime, nil
+	slog.InfoContext(ctx, "password link created", "user", name, "by", callerName(caller))
+	return link, nil
 }
 
 // CheckPasswordLink returns the user a password link is for, so a page can
@@ -125,6 +139,7 @@ func (s *Service) UsePasswordLink(ctx context.Context, secret, password string, 
 	if err != nil {
 		return "", err
 	}
+	slog.InfoContext(ctx, "password link used", "user", user.GetName(), "address", client.Address)
 	return session, nil
 }
 
@@ -162,10 +177,10 @@ func (s *Service) endPasswordLink(ctx context.Context, user string) error {
 	return nil
 }
 
-// requirePasswords fails if signing in with a password is turned off.
-func (s *Service) requirePasswords() error {
-	if s.cfg.PasswordsOff {
-		return errs.New(errs.FailedPrecondition, "signing in with a password is turned off")
+// callerName names caller in the log.
+func callerName(caller auth.Caller) string {
+	if caller.System {
+		return "the server's tools"
 	}
-	return nil
+	return caller.User
 }

@@ -378,13 +378,14 @@ type passwordLinks struct{ *Store }
 
 func (p passwordLinks) Set(ctx context.Context, link storage.PasswordLink, secretHash string) error {
 	defer p.db.Lock(ctx)()
-	if _, ok := p.d.users[link.User]; !ok {
-		return storage.ErrNotFound
-	}
+	// In SQLite's order: a used hash fails before a missing user.
 	for user, l := range p.d.pwLinks {
 		if user != link.User && l.secretHash == secretHash {
 			return storage.ErrAlreadyExists
 		}
+	}
+	if _, ok := p.d.users[link.User]; !ok {
+		return storage.ErrNotFound
 	}
 	p.d.pwLinks[link.User] = passwordLink{expire: link.ExpireTime, secretHash: secretHash}
 	return nil

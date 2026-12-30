@@ -13,6 +13,7 @@ import (
 	"github.com/lstellway/foundations/platform/accounts/pages"
 	"github.com/lstellway/foundations/platform/auth"
 	"github.com/lstellway/foundations/platform/flagenv"
+	"github.com/lstellway/foundations/platform/web"
 )
 
 // The commands below run on the server's machine, against its database,
@@ -53,7 +54,7 @@ func createUser(ctx context.Context, args []string, stdout io.Writer, env lookup
 	for _, ws := range workspaces.GetWorkspaces() {
 		fmt.Fprintf(stdout, "Their workspace %q is %s.\n", ws.GetDisplayName(), ws.GetName())
 	}
-	fmt.Fprintf(stdout, "Give them a link to set their password with: pm-server reset-link -db %s -email %s\n", *dbPath, user.GetEmail())
+	fmt.Fprintf(stdout, "Give them a link to set their password with: pm-server password-link -db %s -email %s -url <the address people reach the server at>\n", *dbPath, user.GetEmail())
 	fmt.Fprintf(stdout, "Create an API key for them with: pm-server create-key -db %s -email %s -name \"...\"\n", *dbPath, user.GetEmail())
 	return nil
 }
@@ -91,15 +92,16 @@ func createKey(ctx context.Context, args []string, stdout io.Writer, env lookupE
 	return nil
 }
 
-// resetLink prints a link that lets a user set their password, for an
-// admin to hand over. It is how someone created here gets a password, and
+// passwordLink prints a link that lets a user set their password, for an
+// admin to send them. It is how someone created here gets a password, and
 // how an admin who forgot theirs gets back in.
-func resetLink(ctx context.Context, args []string, stdout io.Writer, env lookupEnv) error {
-	flags := flag.NewFlagSet("reset-link", flag.ContinueOnError)
+func passwordLink(ctx context.Context, args []string, stdout io.Writer, env lookupEnv) error {
+	flags := flag.NewFlagSet("password-link", flag.ContinueOnError)
 	dbPath := flags.String("db", "", "SQLite database file (required)")
 	email := flags.String("email", "", "email address of the user whose password the link sets (required)")
 	publicURL := flags.String("url", "", `address people reach the server at, as for serve (default: http:// and -addr)`)
 	addr := flags.String("addr", "localhost:8080", "address the server listens on, as for serve")
+	passwords := flags.Bool("passwords", true, "whether the server allows signing in with a password, as for serve")
 	if err := parse(flags, args, env, "db", "email"); err != nil {
 		return err
 	}
@@ -107,7 +109,7 @@ func resetLink(ctx context.Context, args []string, stdout io.Writer, env lookupE
 	if err != nil {
 		return err
 	}
-	a, err := openApp(ctx, *dbPath, accounts.Config{})
+	a, err := openApp(ctx, *dbPath, accounts.Config{PasswordsOff: !*passwords})
 	if err != nil {
 		return err
 	}
@@ -118,12 +120,12 @@ func resetLink(ctx context.Context, args []string, stdout io.Writer, env lookupE
 	if err != nil {
 		return err
 	}
-	secret, expire, err := a.accounts.CreatePasswordLink(sys, user.GetName())
+	link, err := a.accounts.CreatePasswordLink(sys, user.GetName())
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(stdout, "Open this link to set the password of %s. It works once, until %s.\n%s\n",
-		user.GetEmail(), expire.UTC().Format("2 Jan 2006 15:04 MST"), pages.PasswordLink(u, secret))
+	fmt.Fprintf(stdout, "Send this link to %s so they can set their password. It works once, until %s. Making another link cancels this one.\n%s\n",
+		user.GetEmail(), web.DateTime(link.ExpireTime), pages.PasswordLink(u, link.Secret))
 	return nil
 }
 

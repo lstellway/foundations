@@ -1,7 +1,7 @@
 {{define "password-link"}}
-<section class="callout" aria-labelledby="password-link">
-<h2 id="password-link">Password link for {{.User.DisplayName}}</h2>
-<p>Send it to them yourself. It sets the password of {{.User.Email}}, works once, and expires in {{.Hours}} hours. Copy it now: it won't be shown again.</p>
-<input class="secret" type="text" value="{{.URL}}" readonly aria-label="Password link" autofocus>
+<section class="callout" aria-labelledby="password-link-title">
+<h2 id="password-link-title">{{if .Added}}{{.User.DisplayName}} is added. Send them this link{{else}}Password link for {{.User.DisplayName}}{{end}}</h2>
+<p>It lets them choose the password they sign in with, as {{.User.Email}}. It works once, until {{datetime .ExpireTime}}. Copy it now: it won't be shown again, and making another link cancels this one.{{if .Added}} If it expires, make a new one from <a href="/admin/users/{{.ID}}">their page</a>.{{end}}</p>
+<input class="secret" type="text" id="password-link" value="{{.URL}}" readonly aria-label="Password link" autofocus>
 </section>
 {{end}}

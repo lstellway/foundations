@@ -2,11 +2,13 @@ package pages
 
 import (
 	"net/http"
+	"strconv"
+	"time"
 
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	accountsv1 "github.com/lstellway/foundations/gen/accounts/v1"
-	"github.com/lstellway/foundations/platform/accounts"
+	"github.com/lstellway/foundations/platform/errs"
 	"github.com/lstellway/foundations/platform/web"
 )
 
@@ -20,18 +22,26 @@ func adminUserPath(id string) string { return adminUsersPath + "/" + id }
 
 // passwordLink is a password link just made, shown this once.
 type passwordLink struct {
-	User  *accountsv1.User
-	URL   string
-	Hours int
+	User       *accountsv1.User
+	ID         string
+	URL        string
+	ExpireTime time.Time
+	// Added is set when the user was just added.
+	Added bool
 }
 
-// makePasswordLink makes a password link for user.
-func (p *Pages) makePasswordLink(r *http.Request, user *accountsv1.User) (*passwordLink, error) {
-	secret, _, err := p.acc.CreatePasswordLink(r.Context(), user.GetName())
+// makePasswordLink makes a password link for the user named name.
+func (p *Pages) makePasswordLink(r *http.Request, name string) (*passwordLink, error) {
+	link, err := p.acc.CreatePasswordLink(r.Context(), name)
 	if err != nil {
 		return nil, err
 	}
-	return &passwordLink{User: user, URL: PasswordLink(p.site.URL, secret), Hours: int(accounts.PasswordLinkLife.Hours())}, nil
+	return &passwordLink{
+		User:       link.User,
+		ID:         lastSegment(name),
+		URL:        PasswordLink(p.site.URL, link.Secret),
+		ExpireTime: link.ExpireTime,
+	}, nil
 }
 
 type adminUsersData struct {
@@ -117,7 +127,10 @@ func (p *Pages) postAdminUser(w http.ResponseWriter, r *http.Request) {
 			if p.acc.SignInOptions().Passwords {
 				// Shown here, not after a redirect: the link must not be
 				// in an address, and is never shown again.
-				data.Link, err = p.makePasswordLink(r, created)
+				data.Link, err = p.makePasswordLink(r, created.GetName())
+				if err == nil {
+					data.Link.Added = true
+				}
 			}
 			if err == nil {
 				p.renderAdminUsers(w, r, me, &data, http.StatusOK, "", "")
@@ -133,6 +146,8 @@ type adminUserData struct {
 	User     *accountsv1.User
 	ID       string
 	Disabled bool
+	// Self is set on the signed-in admin's own page.
+	Self bool
 	// Form is what the profile form holds: the user's name and email, or
 	// what was typed when saving them failed.
 	Form      newUserForm
@@ -152,13 +167,7 @@ func (p *Pages) getAdminUser(w http.ResponseWriter, r *http.Request) {
 // renderAdminUser shows the page of the user with id, or only the reason
 // it cannot.
 func (p *Pages) renderAdminUser(w http.ResponseWriter, r *http.Request, me *accountsv1.User, id string, data *adminUserData, status int, errMsg, notice string) {
-	if !me.GetAdmin() {
-		// GetUser would show a non-admin this user's name; the service
-		// refuses every change on the page. This only spares them the forms.
-		p.showMessage(w, r, http.StatusForbidden, "Users", "Only admins can manage users.")
-		return
-	}
-	resp, err := p.acc.GetUser(r.Context(), &accountsv1.GetUserRequest{Name: "users/" + id})
+	user, err := p.findUser(r, "users/"+id)
 	if err != nil {
 		if errMsg == "" {
 			status, errMsg = web.Status(r, err)
@@ -166,9 +175,9 @@ func (p *Pages) renderAdminUser(w http.ResponseWriter, r *http.Request, me *acco
 		p.showMessage(w, r, status, "Users", errMsg)
 		return
 	}
-	user := resp.GetUser()
 	data.User, data.ID = user, id
 	data.Disabled = user.GetState() != accountsv1.User_STATE_ACTIVE
+	data.Self = user.GetName() == me.GetName()
 	if data.Form == (newUserForm{}) {
 		data.Form = newUserForm{DisplayName: user.GetDisplayName(), Email: user.GetEmail()}
 	}
@@ -176,6 +185,23 @@ func (p *Pages) renderAdminUser(w http.ResponseWriter, r *http.Request, me *acco
 	v := p.View(me, user.GetDisplayName(), data)
 	v.Error, v.Notice = errMsg, notice
 	web.Render(w, r, p.adminUser, status, v)
+}
+
+// findUser returns the user named name, through ListUsers rather than
+// GetUser: GetUser shows anyone a user's name, but only admins may list
+// users, so the service refuses the page to everyone else.
+func (p *Pages) findUser(r *http.Request, name string) (*accountsv1.User, error) {
+	resp, err := p.acc.ListUsers(r.Context(), &accountsv1.ListUsersRequest{
+		Filter:   "name = " + strconv.Quote(name),
+		PageSize: 1,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(resp.GetUsers()) == 0 {
+		return nil, errs.New(errs.NotFound, "user %q not found", name)
+	}
+	return resp.GetUsers()[0], nil
 }
 
 // adminChange reads the form, runs change on the user in the address, and
@@ -259,11 +285,7 @@ func (p *Pages) postAdminPasswordLink(w http.ResponseWriter, r *http.Request) {
 	data := &adminUserData{}
 	err := web.ParseForm(w, r)
 	if err == nil {
-		var resp *accountsv1.GetUserResponse
-		resp, err = p.acc.GetUser(r.Context(), &accountsv1.GetUserRequest{Name: "users/" + id})
-		if err == nil {
-			data.Link, err = p.makePasswordLink(r, resp.GetUser())
-		}
+		data.Link, err = p.makePasswordLink(r, "users/"+id)
 		if err == nil {
 			p.renderAdminUser(w, r, me, id, data, http.StatusOK, "", "")
 			return

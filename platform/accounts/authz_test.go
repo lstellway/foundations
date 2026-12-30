@@ -220,7 +220,7 @@ func TestSignInAccess(t *testing.T) {
 			return f.s.ChangePassword(ctx, goodPassword, "another good password")
 		}, errs.Unauthenticated},
 		{"CreatePasswordLink", func(ctx context.Context) error {
-			_, _, err := f.s.CreatePasswordLink(ctx, admin.GetName())
+			_, err := f.s.CreatePasswordLink(ctx, admin.GetName())
 			return err
 		}, errs.Unauthenticated},
 		{"CheckPasswordLink", func(ctx context.Context) error {
@@ -259,12 +259,12 @@ func TestSignInAccess(t *testing.T) {
 	// the server's own tools.
 	member := f.createUser("member@example.com", false)
 	for desc, ctx := range map[string]context.Context{"a member": f.as(member), "an admin's read-only key": f.readOnly(admin)} {
-		if _, _, err := f.s.CreatePasswordLink(ctx, member.GetName()); errs.CodeOf(err) != errs.PermissionDenied {
+		if _, err := f.s.CreatePasswordLink(ctx, member.GetName()); errs.CodeOf(err) != errs.PermissionDenied {
 			t.Errorf("CreatePasswordLink as %s: %v, want permission_denied", desc, err)
 		}
 	}
 	for desc, ctx := range map[string]context.Context{"an admin": f.as(admin), "the system": f.system()} {
-		if _, _, err := f.s.CreatePasswordLink(ctx, member.GetName()); err != nil {
+		if _, err := f.s.CreatePasswordLink(ctx, member.GetName()); err != nil {
 			t.Errorf("CreatePasswordLink as %s: %v", desc, err)
 		}
 	}

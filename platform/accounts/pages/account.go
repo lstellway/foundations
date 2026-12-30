@@ -26,12 +26,13 @@ import (
 var notices = map[string]string{
 	"name":          "Your name is saved.",
 	"password":      "Your password is saved. Your other sessions are signed out.",
+	"password-set":  "Your password is set, and you're signed in.",
 	"key-deleted":   "The API key is deleted. Programs that used it can no longer get in.",
 	"session-ended": "That session is signed out.",
 	"profile":       "The profile is saved.",
 	"admin-on":      "They are an admin now.",
 	"admin-off":     "They are no longer an admin.",
-	"disabled":      "The account is disabled. They are signed out and their API keys stop working.",
+	"disabled":      "The account is disabled. They are signed out, their API keys stop working and their password link ends.",
 	"enabled":       "The account is enabled again.",
 }
 

@@ -27,13 +27,16 @@ service UserService {
 
   // UpdateUser changes the fields named in update_mask. Users can change
   // their own display_name; admins can change every updatable field of
-  // every user, except that the last active admin cannot be demoted. If
-  // that changes nothing, it returns the user as is, with the same etag.
+  // every user, except that admins cannot remove their own admin role and
+  // the last active admin cannot be demoted. Changing a user's email ends
+  // any password link made for them. If that changes nothing, it returns
+  // the user as is, with the same etag.
   rpc UpdateUser(UpdateUserRequest) returns (UpdateUserResponse);
 
   // DisableUser stops a user from using the server: every request with
-  // their credentials fails from then on. Nothing else about the user
-  // changes. Admins only. The last active admin cannot be disabled.
+  // their credentials fails from then on, and any password link made for
+  // them ends. Nothing else about the user changes. Admins only, and not on
+  // themselves; the last active admin cannot be disabled.
   // Disabling a disabled user returns it as is, with the same etag.
   rpc DisableUser(DisableUserRequest) returns (DisableUserResponse);
 
@@ -121,7 +124,8 @@ message ListUsersRequest {
   string page_token = 2 [(google.api.field_behavior) = OPTIONAL];
   // Only return users that match, in AIP-160 syntax, such as
   // `email = "ana@example.com"` or `admin = true AND state = STATE_ACTIVE`.
-  // Fields: email, display_name, admin, state, create_time and update_time.
+  // Fields: name, email, display_name, admin, state, create_time and
+  // update_time.
   string filter = 3 [(google.api.field_behavior) = OPTIONAL];
   // Sort order: a comma-separated list of fields, each optionally followed
   // by " desc". Fields: name, display_name, email, create_time and

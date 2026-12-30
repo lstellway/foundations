@@ -150,8 +150,8 @@ type PasswordLink struct {
 // the link is never stored, only a hash of it.
 type PasswordLinks interface {
 	// Set stores user's link, replacing any earlier one. It returns
-	// ErrNotFound if the user does not exist, and ErrAlreadyExists if
-	// another user's link has the same secret hash.
+	// ErrAlreadyExists if another user's link has the same secret hash,
+	// and otherwise ErrNotFound if the user does not exist.
 	Set(ctx context.Context, link PasswordLink, secretHash string) error
 	// GetBySecretHash returns the link whose secret has this hash, or
 	// ErrNotFound.
@@ -195,7 +195,7 @@ type Sessions interface {
 // store must support all of it.
 var (
 	UserSchema = listing.NewSchema(&accountsv1.User{}, listing.Options{
-		Filter: []string{"email", "display_name", "admin", "state", "create_time", "update_time"},
+		Filter: []string{"name", "email", "display_name", "admin", "state", "create_time", "update_time"},
 		Sort:   []string{"display_name", "email", "create_time", "update_time"},
 	})
 	WorkspaceSchema = listing.NewSchema(&accountsv1.Workspace{}, listing.Options{

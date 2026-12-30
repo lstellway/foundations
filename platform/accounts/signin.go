@@ -58,6 +58,14 @@ type Config struct {
 	PasswordsOff bool
 }
 
+// requirePasswords fails if signing in with a password is turned off.
+func (s *Service) requirePasswords() error {
+	if s.cfg.PasswordsOff {
+		return errs.New(errs.FailedPrecondition, "signing in with a password is turned off")
+	}
+	return nil
+}
+
 // SignInOptions says what the sign-in pages should offer.
 type SignInOptions struct {
 	// Passwords is set when people may sign in with a password.
@@ -89,8 +97,8 @@ var errWrongPassword = errs.New(errs.Unauthenticated, "wrong email or password")
 // SignIn checks an email and password and starts a session. A wrong email
 // and a wrong password take as long and fail the same way.
 func (s *Service) SignIn(ctx context.Context, email, password string, client Client) (string, error) {
-	if s.cfg.PasswordsOff {
-		return "", errs.New(errs.FailedPrecondition, "signing in with a password is turned off")
+	if err := s.requirePasswords(); err != nil {
+		return "", err
 	}
 	email = normalizeEmail(email)
 	now := s.now()
@@ -213,8 +221,8 @@ func (s *Service) SignOut(ctx context.Context, secret string) error {
 	return err
 }
 
-// SetPassword sets a user's password. Only the server's own tools may,
-// for now.
+// SetPassword sets a user's password, and ends any password link an admin
+// made for them. Only the server's own tools may, for now.
 func (s *Service) SetPassword(ctx context.Context, user, password string) error {
 	caller, err := auth.Require(ctx)
 	if err != nil {
@@ -226,7 +234,16 @@ func (s *Service) SetPassword(ctx context.Context, user, password string) error 
 	if err := checkPassword(password); err != nil {
 		return err
 	}
-	return s.setPassword(ctx, user, password)
+	hash, err := s.hasher.hash(ctx, password) // Slow: not inside the unit of work.
+	if err != nil {
+		return err
+	}
+	return s.store.Atomic(ctx, func(ctx context.Context) error {
+		if err := s.store.Passwords().Set(ctx, user, hash); err != nil {
+			return notFound(err, "user", user, "set password")
+		}
+		return s.endPasswordLink(ctx, user)
+	})
 }
 
 // HasPassword reports whether the caller has a password, so a page knows
@@ -265,8 +282,8 @@ func (s *Service) ChangePassword(ctx context.Context, current, next string) erro
 	if err := requireWrite(caller); err != nil {
 		return err
 	}
-	if s.cfg.PasswordsOff {
-		return errs.New(errs.FailedPrecondition, "signing in with a password is turned off")
+	if err := s.requirePasswords(); err != nil {
+		return err
 	}
 	user, err := s.store.Users().Get(ctx, caller.User)
 	if err != nil {
