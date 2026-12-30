@@ -10,7 +10,6 @@ import (
 
 	accountsv1 "github.com/lstellway/foundations/gen/accounts/v1"
 	"github.com/lstellway/foundations/platform/accounts"
-	"github.com/lstellway/foundations/platform/accounts/pages"
 	"github.com/lstellway/foundations/platform/auth"
 	"github.com/lstellway/foundations/platform/flagenv"
 )
@@ -53,7 +52,6 @@ func createUser(ctx context.Context, args []string, stdout io.Writer, env lookup
 	for _, ws := range workspaces.GetWorkspaces() {
 		fmt.Fprintf(stdout, "Their workspace %q is %s.\n", ws.GetDisplayName(), ws.GetName())
 	}
-	fmt.Fprintf(stdout, "Give them a link to set their password with: pm-server reset-link -db %s -email %s\n", *dbPath, user.GetEmail())
 	fmt.Fprintf(stdout, "Create an API key for them with: pm-server create-key -db %s -email %s -name \"...\"\n", *dbPath, user.GetEmail())
 	return nil
 }
@@ -76,12 +74,15 @@ func createKey(ctx context.Context, args []string, stdout io.Writer, env lookupE
 	defer a.close()
 
 	sys := auth.NewContext(ctx, auth.SystemCaller)
-	user, err := a.userByEmail(sys, *email)
+	users, err := a.accounts.ListUsers(sys, &accountsv1.ListUsersRequest{Filter: "email = " + strconv.Quote(*email)})
 	if err != nil {
 		return err
 	}
+	if len(users.GetUsers()) == 0 {
+		return fmt.Errorf("no user has the email %q", *email)
+	}
 	key, err := a.accounts.CreateApiKey(sys, &accountsv1.CreateApiKeyRequest{
-		Parent: user.GetName(),
+		Parent: users.GetUsers()[0].GetName(),
 		ApiKey: &accountsv1.ApiKey{DisplayName: *name, ReadOnly: *readOnly},
 	})
 	if err != nil {
@@ -89,54 +90,6 @@ func createKey(ctx context.Context, args []string, stdout io.Writer, env lookupE
 	}
 	fmt.Fprintln(stdout, key.GetSecret())
 	return nil
-}
-
-// resetLink prints a link that lets a user set their password, for an
-// admin to hand over. It is how someone created here gets a password, and
-// how an admin who forgot theirs gets back in.
-func resetLink(ctx context.Context, args []string, stdout io.Writer, env lookupEnv) error {
-	flags := flag.NewFlagSet("reset-link", flag.ContinueOnError)
-	dbPath := flags.String("db", "", "SQLite database file (required)")
-	email := flags.String("email", "", "email address of the user whose password the link sets (required)")
-	publicURL := flags.String("url", "", `address people reach the server at, as for serve (default: http:// and -addr)`)
-	addr := flags.String("addr", "localhost:8080", "address the server listens on, as for serve")
-	if err := parse(flags, args, env, "db", "email"); err != nil {
-		return err
-	}
-	u, err := siteURL(*publicURL, *addr)
-	if err != nil {
-		return err
-	}
-	a, err := openApp(ctx, *dbPath, accounts.Config{})
-	if err != nil {
-		return err
-	}
-	defer a.close()
-
-	sys := auth.NewContext(ctx, auth.SystemCaller)
-	user, err := a.userByEmail(sys, *email)
-	if err != nil {
-		return err
-	}
-	secret, expire, err := a.accounts.CreatePasswordLink(sys, user.GetName())
-	if err != nil {
-		return err
-	}
-	fmt.Fprintf(stdout, "Open this link to set the password of %s. It works once, until %s.\n%s\n",
-		user.GetEmail(), expire.UTC().Format("2 Jan 2006 15:04 MST"), pages.PasswordLink(u, secret))
-	return nil
-}
-
-// userByEmail returns the user with email.
-func (a *app) userByEmail(ctx context.Context, email string) (*accountsv1.User, error) {
-	users, err := a.accounts.ListUsers(ctx, &accountsv1.ListUsersRequest{Filter: "email = " + strconv.Quote(email)})
-	if err != nil {
-		return nil, err
-	}
-	if len(users.GetUsers()) == 0 {
-		return nil, fmt.Errorf("no user has the email %q", email)
-	}
-	return users.GetUsers()[0], nil
 }
 
 // adoptProjects moves projects from before workspaces into a workspace.

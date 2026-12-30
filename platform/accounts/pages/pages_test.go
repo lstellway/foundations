@@ -79,10 +79,6 @@ func (s *server) do(c *http.Client, method, path string, form url.Values) respon
 		s.t.Fatal(err)
 	}
 	defer resp.Body.Close()
-	return s.read(resp)
-}
-
-func (s *server) read(resp *http.Response) response {
 	b, _ := io.ReadAll(resp.Body)
 	return response{resp.StatusCode, resp.Header.Get("Location"), string(b), resp.Header}
 }
@@ -174,9 +170,7 @@ func TestSignUpClosed(t *testing.T) {
 func TestOtherSitesCannotPost(t *testing.T) {
 	s := newServer(t, accounts.Config{Registration: accounts.RegistrationOpen})
 	for _, path := range []string{"/sign-in", "/sign-up", "/sign-out", "/setup",
-		"/account/name", "/account/password", "/account/keys", "/account/keys/x/delete", "/account/sessions/x/delete",
-		"/set-password", "/admin/users", "/admin/users/x/profile", "/admin/users/x/admin", "/admin/users/x/disable",
-		"/admin/users/x/enable", "/admin/users/x/password-link"} {
+		"/account/name", "/account/password", "/account/keys", "/account/keys/x/delete", "/account/sessions/x/delete"} {
 		req, _ := http.NewRequestWithContext(t.Context(), "POST", s.srv.URL+path, strings.NewReader("email=x"))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		req.Header.Set("Sec-Fetch-Site", "cross-site")

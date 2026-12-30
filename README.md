@@ -45,7 +45,7 @@ platform/                    shared by all apps
   accounts/                  users, workspaces, API keys, sessions, signing in and access, as an API layer
     storage/                 its storage: interface, storagetest, memory, sqlite
     mcptools/                its MCP tools
-    pages/                   its browser pages: sign in, sign up, setup, your account, password links, admin
+    pages/                   its browser pages: sign in, sign up, setup, your account, keys and sessions
   auth/                      who is calling, carried from protocol to service
   errs/                      error model
   listing/                   List filters and order_by: parsing, matching, sorting
@@ -90,7 +90,6 @@ Programs use API keys. To set up from the command line instead:
 
 ```sh
 go run ./apps/pm/cmd/pm-server create-user -db pm.db -email you@example.com -name "You" -admin
-go run ./apps/pm/cmd/pm-server reset-link -db pm.db -email you@example.com   # a link to set your password
 KEY=$(go run ./apps/pm/cmd/pm-server create-key -db pm.db -email you@example.com -name "Laptop")
 go run ./apps/pm/cmd/pm-server -db pm.db
 ```
@@ -142,13 +141,8 @@ move them into a workspace: `pm-server adopt-projects -db pm.db -workspace works
 - An app's data lives in workspaces. Each member of a workspace is a viewer
   (reads), an editor (also changes data) or an owner (also manages the
   workspace and its members). Every user gets a personal workspace.
-- Admins manage users at `/admin/users`: they create, list, change,
-  disable and enable them. The server sends no email, so for each person
-  added, and whenever someone forgets their password, an admin gets a
-  one-time link, good for 24 hours, to hand over. Using it sets the
-  password and signs out every other session. `pm-server reset-link`
-  prints one from the command line. Admins get no access to workspaces
-  they aren't members of. Other users see
+- Admins manage users: they create, list, change, disable and enable them.
+  They get no access to workspaces they aren't members of. Other users see
   only someone else's name and display name, never their email.
 - The accounts API (`UserService`, `WorkspaceService`, `ApiKeyService`,
   `SessionService`) and its pages are shared code in `platform/accounts`. Each app serves it and keeps its

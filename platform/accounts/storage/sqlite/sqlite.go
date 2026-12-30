@@ -54,13 +54,12 @@ func New(ctx context.Context, db *sqlitedb.DB) (*Store, error) {
 	return &Store{db: db}, nil
 }
 
-func (s *Store) Users() storage.Users                 { return users{s.db} }
-func (s *Store) Workspaces() storage.Workspaces       { return workspaces{s.db} }
-func (s *Store) Members() storage.Members             { return members{s.db} }
-func (s *Store) APIKeys() storage.APIKeys             { return apiKeys{s.db} }
-func (s *Store) Passwords() storage.Passwords         { return passwords{s.db} }
-func (s *Store) PasswordLinks() storage.PasswordLinks { return passwordLinks{s.db} }
-func (s *Store) Sessions() storage.Sessions           { return sessions{s.db} }
+func (s *Store) Users() storage.Users           { return users{s.db} }
+func (s *Store) Workspaces() storage.Workspaces { return workspaces{s.db} }
+func (s *Store) Members() storage.Members       { return members{s.db} }
+func (s *Store) APIKeys() storage.APIKeys       { return apiKeys{s.db} }
+func (s *Store) Passwords() storage.Passwords   { return passwords{s.db} }
+func (s *Store) Sessions() storage.Sessions     { return sessions{s.db} }
 
 func (s *Store) Atomic(ctx context.Context, fn func(ctx context.Context) error) error {
 	return s.db.Atomic(ctx, fn)
@@ -413,39 +412,6 @@ func (p passwords) Get(ctx context.Context, user string) (string, error) {
 		err := scan(&hash)
 		return hash, err
 	}, "get password")
-}
-
-type passwordLinks struct{ db *sqlitedb.DB }
-
-func (p passwordLinks) Set(ctx context.Context, link storage.PasswordLink, secretHash string) error {
-	_, err := p.db.Q(ctx).ExecContext(ctx,
-		`INSERT INTO password_links (user_name, secret_hash, expire_time) VALUES (?, ?, ?)
-		 ON CONFLICT (user_name) DO UPDATE SET secret_hash = excluded.secret_hash, expire_time = excluded.expire_time`,
-		link.User, secretHash, link.ExpireTime.UnixNano())
-	if err != nil {
-		return writeError(err, "set password link")
-	}
-	return nil
-}
-
-func (p passwordLinks) GetBySecretHash(ctx context.Context, secretHash string) (storage.PasswordLink, error) {
-	row := p.db.Q(ctx).QueryRowContext(ctx,
-		`SELECT user_name, expire_time FROM password_links WHERE secret_hash = ?`, secretHash)
-	return getOne(row, func(scan func(...any) error) (storage.PasswordLink, error) {
-		var link storage.PasswordLink
-		var expire int64
-		err := scan(&link.User, &expire)
-		link.ExpireTime = time.Unix(0, expire)
-		return link, err
-	}, "get password link")
-}
-
-func (p passwordLinks) Delete(ctx context.Context, user string) error {
-	res, err := p.db.Q(ctx).ExecContext(ctx, `DELETE FROM password_links WHERE user_name = ?`, user)
-	if err != nil {
-		return fmt.Errorf("delete password link: %w", err)
-	}
-	return sqlitedb.ExpectOneRow(res, storage.ErrNotFound)
 }
 
 type sessions struct{ db *sqlitedb.DB }

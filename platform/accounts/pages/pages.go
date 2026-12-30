@@ -1,6 +1,5 @@
 // Package pages is the browser pages every app gets from accounts: signing
-// in, signing up, first-admin setup, signing out, your account, setting a
-// password from a link, and the admin pages for managing users.
+// in, signing up, first-admin setup, signing out and your account.
 //
 // Like every protocol adapter, the pages only translate: forms become calls
 // to accounts.Service, and its errors become messages on the page. Whether
@@ -30,8 +29,6 @@ type Pages struct {
 
 	signIn, signUp, setup, message *template.Template
 	profile, keys, sessions        *template.Template
-	setPassword                    *template.Template
-	adminUsers, adminUser          *template.Template
 }
 
 // New returns the account pages of site, on acc.
@@ -40,22 +37,16 @@ func New(site *web.Site, acc *accounts.Service) *Pages {
 	accountPage := func(name string) *template.Template {
 		return web.Page(templates, "templates/"+name, "templates/account-nav.html")
 	}
-	adminPage := func(name string) *template.Template {
-		return web.Page(templates, "templates/"+name, "templates/admin-link.html")
-	}
 	return &Pages{
-		site:        site,
-		acc:         acc,
-		signIn:      page("sign-in.html"),
-		signUp:      page("sign-up.html"),
-		setup:       page("setup.html"),
-		message:     page("message.html"),
-		profile:     accountPage("account.html"),
-		keys:        accountPage("account-keys.html"),
-		sessions:    accountPage("account-sessions.html"),
-		setPassword: page("set-password.html"),
-		adminUsers:  adminPage("admin-users.html"),
-		adminUser:   adminPage("admin-user.html"),
+		site:     site,
+		acc:      acc,
+		signIn:   page("sign-in.html"),
+		signUp:   page("sign-up.html"),
+		setup:    page("setup.html"),
+		message:  page("message.html"),
+		profile:  accountPage("account.html"),
+		keys:     accountPage("account-keys.html"),
+		sessions: accountPage("account-sessions.html"),
 	}
 }
 
@@ -77,24 +68,6 @@ func (p *Pages) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /account/keys/{key}/delete", p.deleteKey)
 	mux.HandleFunc("GET /account/sessions", p.getSessions)
 	mux.HandleFunc("POST /account/sessions/{session}/delete", p.deleteSession)
-	mux.HandleFunc("GET /set-password", p.getSetPassword)
-	mux.HandleFunc("POST /set-password", p.postSetPassword)
-	mux.HandleFunc("GET /admin/users", p.getAdminUsers)
-	mux.HandleFunc("POST /admin/users", p.postAdminUser)
-	mux.HandleFunc("GET /admin/users/{user}", p.getAdminUser)
-	mux.HandleFunc("POST /admin/users/{user}/profile", p.postAdminProfile)
-	mux.HandleFunc("POST /admin/users/{user}/admin", p.postAdminRole)
-	mux.HandleFunc("POST /admin/users/{user}/disable", p.postAdminDisable)
-	mux.HandleFunc("POST /admin/users/{user}/enable", p.postAdminEnable)
-	mux.HandleFunc("POST /admin/users/{user}/password-link", p.postAdminPasswordLink)
-}
-
-// PasswordLink returns the address of a password link on the site at
-// siteURL, from the secret accounts.Service.CreatePasswordLink returned.
-func PasswordLink(siteURL *url.URL, secret string) string {
-	u := siteURL.JoinPath("set-password")
-	u.RawQuery = url.Values{"token": {secret}}.Encode()
-	return u.String()
 }
 
 // Me returns the signed-in user, or nil if the request has no valid
@@ -257,12 +230,7 @@ func (p *Pages) postSignOut(w http.ResponseWriter, r *http.Request) {
 // showMessage renders a page that only says something, such as why a link
 // does not work.
 func (p *Pages) showMessage(w http.ResponseWriter, r *http.Request, status int, title, msg string) {
-	me := p.Me(w, r)
-	link := &web.Link{Text: "Go to sign in", Href: "/sign-in"}
-	if me != nil {
-		link = &web.Link{Text: "Go to your account", Href: profilePath}
-	}
-	v := p.View(me, title, link)
+	v := p.View(p.Me(w, r), title, &web.Link{Text: "Go to sign in", Href: "/sign-in"})
 	v.Error = msg
 	web.Render(w, r, p.message, status, v)
 }

@@ -20,19 +20,14 @@ import (
 // sessions. Each change posts a form, then sends the browser back to the
 // page with a "done" value naming what worked.
 
-// notices are what the account and admin pages say after a change, by
-// "done" value. Only these fixed texts appear, so a link cannot put its own
-// words on the page.
+// notices are what the account pages say after a change, by "done" value.
+// Only these fixed texts appear, so a link cannot put its own words on the
+// page.
 var notices = map[string]string{
 	"name":          "Your name is saved.",
 	"password":      "Your password is saved. Your other sessions are signed out.",
 	"key-deleted":   "The API key is deleted. Programs that used it can no longer get in.",
 	"session-ended": "That session is signed out.",
-	"profile":       "The profile is saved.",
-	"admin-on":      "They are an admin now.",
-	"admin-off":     "They are no longer an admin.",
-	"disabled":      "The account is disabled. They are signed out and their API keys stop working.",
-	"enabled":       "The account is enabled again.",
 }
 
 // listPageSize is how many API keys or sessions a page shows.

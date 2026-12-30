@@ -16,7 +16,6 @@ go run ./apps/pm/cmd/pm-server -db pm.db   # omit -db for an in-memory store
 make run               # pm-server with the settings in .env (see .env.example)
 go run ./apps/pm/cmd/pm-server create-user -db pm.db -email you@example.com -name You -admin
 go run ./apps/pm/cmd/pm-server create-key -db pm.db -email you@example.com -name Laptop
-go run ./apps/pm/cmd/pm-server reset-link -db pm.db -email you@example.com   # link to set a password
 ```
 
 Without `-db`, the server logs a throwaway admin's password and API key. Send
@@ -197,10 +196,9 @@ account pages in `platform/accounts/pages`; an app's own pages under its
   works, redirect with `?done=<what>` and show the fixed text `notices`
   holds for it: a link can't put its own words on the page. Show a secret
   (a new API key) in the response itself, never in an address.
-- Signing in, signing up, setup, changing a password and password links are
-  service methods only the pages (and `cmd/`) call, never RPCs. Being
-  outside the protos, they are not in the RPC table: `TestSignInAccess` in
-  accounts' `authz_test.go` covers them.
+- Signing in, signing up, setup and changing a password are service methods
+  only the pages call, never RPCs. Being outside the protos, they are not in
+  the RPC table: `TestSignInAccess` in accounts' `authz_test.go` covers them.
 
 ## CI
 

@@ -179,10 +179,9 @@ func TestAccess(t *testing.T) {
 // TestSignInAccess covers the methods the sign-in pages call, which are
 // not in the API. Signing in, signing up and setting up are how a caller
 // gets credentials, so they need none; their own rules (open registration,
-// a setup secret, passwords on) are tested in signin_test.go. So is using
-// a password link, whose secret is its credential. Setting passwords and
-// starting setup are for the server's own tools only; changing a password
-// is for its owner only; making password links is for admins.
+// a setup secret, passwords on) are tested in signin_test.go. Setting
+// passwords and starting setup are for the server's own tools only;
+// changing a password is for its owner only.
 func TestSignInAccess(t *testing.T) {
 	f := newFixture(t)
 	admin := f.withPassword("admin@example.com", true)
@@ -219,18 +218,6 @@ func TestSignInAccess(t *testing.T) {
 		{"ChangePassword", func(ctx context.Context) error {
 			return f.s.ChangePassword(ctx, goodPassword, "another good password")
 		}, errs.Unauthenticated},
-		{"CreatePasswordLink", func(ctx context.Context) error {
-			_, _, err := f.s.CreatePasswordLink(ctx, admin.GetName())
-			return err
-		}, errs.Unauthenticated},
-		{"CheckPasswordLink", func(ctx context.Context) error {
-			_, err := f.s.CheckPasswordLink(ctx, "fnd_password_x")
-			return err
-		}, errs.PermissionDenied},
-		{"UsePasswordLink", func(ctx context.Context) error {
-			_, err := f.s.UsePasswordLink(ctx, "fnd_password_x", goodPassword, browser)
-			return err
-		}, errs.PermissionDenied},
 	} {
 		if err := c.call(anonymous); errs.CodeOf(err) != c.want && !(c.want == errs.Internal && err == nil) {
 			t.Errorf("%s without credentials: %v, want %v", c.name, err, c.want)
@@ -254,19 +241,6 @@ func TestSignInAccess(t *testing.T) {
 	}
 	if err := f.s.ChangePassword(f.readOnly(admin), goodPassword, "another good password"); errs.CodeOf(err) != errs.PermissionDenied {
 		t.Errorf("ChangePassword with a read-only key: %v, want permission_denied", err)
-	}
-	// Password links are made by admins, with a key that may write, or by
-	// the server's own tools.
-	member := f.createUser("member@example.com", false)
-	for desc, ctx := range map[string]context.Context{"a member": f.as(member), "an admin's read-only key": f.readOnly(admin)} {
-		if _, _, err := f.s.CreatePasswordLink(ctx, member.GetName()); errs.CodeOf(err) != errs.PermissionDenied {
-			t.Errorf("CreatePasswordLink as %s: %v, want permission_denied", desc, err)
-		}
-	}
-	for desc, ctx := range map[string]context.Context{"an admin": f.as(admin), "the system": f.system()} {
-		if _, _, err := f.s.CreatePasswordLink(ctx, member.GetName()); err != nil {
-			t.Errorf("CreatePasswordLink as %s: %v", desc, err)
-		}
 	}
 }
 
