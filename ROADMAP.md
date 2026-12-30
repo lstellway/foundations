@@ -28,8 +28,7 @@ comes next and why. Update it when a decision changes or a stage ships.
   was rejected: people would have to run two services just to try one app.
 - **Audience is self-hosters.** The app must work right after install with
   nothing else to set up.
-- **Registration setting:** `closed` (default: admins add users or send
-  invites) or `open` (anyone who can reach the server may sign up). Each
+- **Registration setting:** `closed` (default: admins add users) or `open` (anyone who can reach the server may sign up). Each
   outside provider also gets its own "create accounts on first sign-in"
   switch, so someone running Authentik can admit whoever it accepts while
   password sign-up stays closed.
@@ -39,14 +38,16 @@ comes next and why. Update it when a decision changes or a stage ships.
 - **First admin:** today it's `pm-server create-user -admin`. Stage 2 adds a
   one-time setup link printed to the log when the server starts with no users.
   This is safer than "the first person to sign up becomes admin".
-- **Invites replace looking people up.** Owners add members by email through
-  an invite, which gives the same answer whether or not the email has an
+- **Invites are postponed; admins add people.** Invites were to let owners
+  add members by email with the same answer whether or not the email has an
   account. That's why `LookupUser` was removed and `ListUsers` is admin-only.
-- **Password reset without email:** an admin generates a one-time reset link
-  and hands it over.
+  Without invites, how owners add members is decided with step 4.
+- **Password links without email:** an admin makes a one-time link, good
+  for 24 hours, and hands it over. New accounts get their first password
+  this way, and people who forgot theirs a new one.
 - **Pages:** server-rendered with Go's `html/template` and one stylesheet,
   built into the binary: no JavaScript and no front-end build step. Account
-  pages (sign in, sign up, first-admin setup, invites, reset links, API keys,
+  pages (sign in, sign up, first-admin setup, password links, API keys,
   sessions, workspace members, admin user list) live in `platform/accounts`
   so every app gets them; each app adds pages for its own data (pm: projects
   and issues). Pages are an adapter like Connect and MCP: they call the
@@ -73,8 +74,9 @@ comes next and why. Update it when a decision changes or a stage ships.
    Done.
 2. ~~Your account: API keys, sessions, display name and password pages.~~
    Done.
-3. Invites and the workspace members page.
-4. Admin users page, reset links and `pm-server reset-link`.
+3. ~~Admin users page, password links (for new accounts and resets) and
+   `pm-server reset-link`.~~ Done.
+4. The workspace members page.
 5. Outside providers (OpenID Connect).
 6. pm's projects and issues pages.
 
@@ -102,18 +104,20 @@ values checked against the database, so they can be revoked at once. We only
 ### Security rules, each with its own test
 
 - Link a provider account to a user by the provider's user ID (issuer +
-  subject), never by email alone. The one exception: an admin invited that
-  email and the provider says the email is verified.
+  subject), never by email alone. The one exception: an admin created the
+  account with that email and the provider says the email is verified.
 - A wrong email and a wrong password take the same time and give the same
   error, so nobody can probe which emails have accounts.
 - Signing in issues a new session, so a session planted beforehand is useless.
 - After sign-in, only redirect to our own pages.
 - Cookies are `HttpOnly`, `SameSite=Lax`, and `Secure` behind HTTPS.
-- Sign-in, sign-up and invite methods get entries in the accounts
+- Sign-in, sign-up and password link methods get entries in the accounts
   `authz_test.go` like every other method.
 
 ## Later, not planned
 
+- Invites: owners invite people to a workspace by email, with a one-time
+  link. Postponed; admins add people for now.
 - Stage 3, email (needs SMTP): sign-in codes, self-service password reset,
   emailed invites. Skipped for now.
 - Passkeys.

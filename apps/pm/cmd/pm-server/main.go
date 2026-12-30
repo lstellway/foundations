@@ -1,11 +1,12 @@
 // Command pm-server serves the pm API, and the accounts API it shares with
 // other apps, over gRPC, gRPC-Web, Connect (HTTP/JSON) and MCP, plus pages
 // to sign in from a browser, all on one port. It also has commands to set
-// up users and API keys.
+// up users, password links and API keys.
 //
 //	pm-server -addr localhost:8080 -db pm.db -url https://pm.example.com
 //	pm-server create-user -db pm.db -email you@example.com -name "Your Name" -admin
 //	pm-server create-key -db pm.db -email you@example.com -name "Laptop"
+//	pm-server reset-link -db pm.db -email you@example.com -url https://pm.example.com
 //	pm-server adopt-projects -db pm.db -workspace workspaces/...
 //
 // Every flag can also be set by an environment variable: PM_ and the
@@ -91,10 +92,12 @@ func run(ctx context.Context, args []string, stdout io.Writer, env lookupEnv) er
 		return createUser(ctx, args, stdout, env)
 	case "create-key":
 		return createKey(ctx, args, stdout, env)
+	case "reset-link":
+		return resetLink(ctx, args, stdout, env)
 	case "adopt-projects":
 		return adoptProjects(ctx, args, stdout, env)
 	default:
-		return fmt.Errorf("unknown command %q; want serve, create-user, create-key or adopt-projects", command)
+		return fmt.Errorf("unknown command %q; want serve, create-user, create-key, reset-link or adopt-projects", command)
 	}
 }
 

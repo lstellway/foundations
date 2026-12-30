@@ -468,7 +468,19 @@ func TestCommands(t *testing.T) {
 		t.Errorf("adopt-projects printed %q", out)
 	}
 
+	out = runOK("reset-link", "-db", db, "-email", "Admin@Example.com", "-url", "https://pm.example.com")
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	token, ok := strings.CutPrefix(lines[len(lines)-1], "https://pm.example.com/set-password?token=")
+	if !ok {
+		t.Fatalf("reset-link printed %q", out)
+	}
+	if _, err := a.accounts.CheckPasswordLink(ctx, token); err != nil {
+		t.Errorf("the printed link does not work: %v", err)
+	}
+
 	for _, args := range [][]string{
+		{"reset-link", "-db", db, "-email", "nobody@example.com"},                   // No such user.
+		{"reset-link", "-db", db, "-email", "admin@example.com", "-url", "ftp://x"}, // Bad -url.
 		{"create-user", "-db", db, "-email", "admin@example.com", "-name", "Again"}, // Email taken.
 		{"create-key", "-db", db, "-email", "nobody@example.com", "-name", "X"},     // No such user.
 		{"create-key", "-db", db, "-email", "admin@example.com"},                    // No -name.
