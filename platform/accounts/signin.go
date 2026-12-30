@@ -252,8 +252,8 @@ func (s *Service) HasPassword(ctx context.Context) (bool, error) {
 // ChangePassword sets the caller's password to next. If they have a
 // password, current must match it; someone who only has their session
 // cannot lock them out. Every other session of theirs ends, so a password
-// changed because it leaked also signs out whoever used it. API keys keep
-// working.
+// changed because it leaked also signs out whoever used it. A password
+// link an admin made for them ends too. API keys keep working.
 func (s *Service) ChangePassword(ctx context.Context, current, next string) error {
 	caller, err := auth.Require(ctx)
 	if err != nil {
@@ -306,7 +306,7 @@ func (s *Service) ChangePassword(ctx context.Context, current, next string) erro
 		if _, err := s.store.Sessions().DeleteForUser(ctx, caller.User, caller.Credential); err != nil {
 			return fmt.Errorf("end other sessions: %w", err)
 		}
-		return nil
+		return s.endPasswordLink(ctx, caller.User)
 	})
 }
 

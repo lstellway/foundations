@@ -1,0 +1,7 @@
+{{define "password-link"}}
+<section class="callout" aria-labelledby="password-link">
+<h2 id="password-link">Password link for {{.User.DisplayName}}</h2>
+<p>Send it to them yourself. It sets the password of {{.User.Email}}, works once, and expires in {{.Hours}} hours. Copy it now: it won't be shown again.</p>
+<input class="secret" type="text" value="{{.URL}}" readonly aria-label="Password link" autofocus>
+</section>
+{{end}}
