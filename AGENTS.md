@@ -5,6 +5,12 @@ the layout and the API conventions. This file adds what you need to change the
 code safely. `ROADMAP.md` holds what's decided but not built yet; read it
 before starting a new feature.
 
+Work items (what to do next, open questions, progress) are issues in pm
+itself, in the maintainer's long-lived instance, reached through the `pm` MCP
+server when it's configured. Issues are the to-do list, not the record: when
+an issue settles a decision or a rule, write it into `ROADMAP.md` or this file
+in the same PR, so the repo still holds the reasoning if pm's data is lost.
+
 ## Commands
 
 ```sh

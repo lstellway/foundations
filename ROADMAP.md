@@ -2,6 +2,8 @@
 
 What's decided but not built yet. AGENTS.md says how to build; this says what
 comes next and why. Update it when a decision changes or a stage ships.
+Individual work items and open questions are tracked as issues in pm (see
+AGENTS.md); decisions made there land here.
 
 ## Done
 
