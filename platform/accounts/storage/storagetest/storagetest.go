@@ -42,6 +42,7 @@ func Run(t *testing.T, newStore func(t *testing.T) storage.Store) {
 		"APIKeyReferences":     testAPIKeyReferences,
 		"APIKeySetLastUse":     testAPIKeySetLastUse,
 		"Passwords":            testPasswords,
+		"PasswordLinks":        testPasswordLinks,
 		"Sessions":             testSessions,
 		"SessionList":          testSessionList,
 		"SessionTouch":         testSessionTouch,
@@ -471,6 +472,35 @@ func testPasswords(t *testing.T, s storage.Store) {
 	assertErr(t, s.Passwords().Set(ctx, user(9).GetName(), "x"), storage.ErrNotFound)
 }
 
+func testPasswordLinks(t *testing.T, s storage.Store) {
+	ctx := t.Context()
+	setup(t, s)
+	links := s.PasswordLinks()
+	first := storage.PasswordLink{User: user(1).GetName(), ExpireTime: epoch.Add(time.Hour)}
+	must(t, links.Set(ctx, first, "hash 1"))
+	assertEqual(t, get[storage.PasswordLink](t)(links.GetBySecretHash(ctx, "hash 1")), first)
+
+	// A new link replaces the old one.
+	second := storage.PasswordLink{User: user(1).GetName(), ExpireTime: epoch.Add(2 * time.Hour)}
+	must(t, links.Set(ctx, second, "hash 2"))
+	_, err := links.GetBySecretHash(ctx, "hash 1")
+	assertErr(t, err, storage.ErrNotFound)
+	assertEqual(t, get[storage.PasswordLink](t)(links.GetBySecretHash(ctx, "hash 2")), second)
+
+	other := storage.PasswordLink{User: user(2).GetName(), ExpireTime: epoch}
+	assertErr(t, links.Set(ctx, other, "hash 2"), storage.ErrAlreadyExists)
+	assertErr(t, links.Set(ctx, storage.PasswordLink{User: user(9).GetName(), ExpireTime: epoch}, "hash 9"), storage.ErrNotFound)
+	// Both at once: the used hash is reported.
+	assertErr(t, links.Set(ctx, storage.PasswordLink{User: user(9).GetName(), ExpireTime: epoch}, "hash 2"), storage.ErrAlreadyExists)
+	must(t, links.Set(ctx, other, "hash 3"))
+
+	must(t, links.Delete(ctx, user(1).GetName()))
+	_, err = links.GetBySecretHash(ctx, "hash 2")
+	assertErr(t, err, storage.ErrNotFound)
+	assertErr(t, links.Delete(ctx, user(1).GetName()), storage.ErrNotFound)
+	assertEqual(t, get[storage.PasswordLink](t)(links.GetBySecretHash(ctx, "hash 3")), other) // Others' stay.
+}
+
 func testSessions(t *testing.T, s storage.Store) {
 	ctx := t.Context()
 	setup(t, s)
@@ -565,23 +595,25 @@ func testNotFound(t *testing.T, s storage.Store) {
 	ctx := t.Context()
 	setup(t, s)
 	for desc, err := range map[string]error{
-		"get user":            second(s.Users().Get(ctx, "users/missing")),
-		"update user":         s.Users().Update(ctx, user(9)),
-		"get workspace":       second(s.Workspaces().Get(ctx, "workspaces/missing")),
-		"update workspace":    s.Workspaces().Update(ctx, workspace(9)),
-		"delete workspace":    s.Workspaces().Delete(ctx, "workspaces/missing"),
-		"get member":          second(s.Members().Get(ctx, member(1, 1, 0).GetName())),
-		"update member":       s.Members().Update(ctx, member(1, 1, accountsv1.Member_ROLE_OWNER)),
-		"delete member":       s.Members().Delete(ctx, member(1, 1, 0).GetName()),
-		"get key":             second(s.APIKeys().Get(ctx, apiKey(1, 1).GetName())),
-		"get key by hash":     second(s.APIKeys().GetBySecretHash(ctx, hash(1, 1))),
-		"set key last use":    s.APIKeys().SetLastUseTime(ctx, apiKey(1, 1).GetName(), epoch),
-		"delete key":          s.APIKeys().Delete(ctx, apiKey(1, 1).GetName()),
-		"get password":        second(s.Passwords().Get(ctx, user(1).GetName())),
-		"get session":         second(s.Sessions().Get(ctx, session(1, 1).GetName())),
-		"get session by hash": second(s.Sessions().GetBySecretHash(ctx, sessionHash(1, 1))),
-		"touch session":       s.Sessions().Touch(ctx, session(1, 1).GetName(), epoch, epoch),
-		"delete session":      s.Sessions().Delete(ctx, session(1, 1).GetName()),
+		"get user":             second(s.Users().Get(ctx, "users/missing")),
+		"update user":          s.Users().Update(ctx, user(9)),
+		"get workspace":        second(s.Workspaces().Get(ctx, "workspaces/missing")),
+		"update workspace":     s.Workspaces().Update(ctx, workspace(9)),
+		"delete workspace":     s.Workspaces().Delete(ctx, "workspaces/missing"),
+		"get member":           second(s.Members().Get(ctx, member(1, 1, 0).GetName())),
+		"update member":        s.Members().Update(ctx, member(1, 1, accountsv1.Member_ROLE_OWNER)),
+		"delete member":        s.Members().Delete(ctx, member(1, 1, 0).GetName()),
+		"get key":              second(s.APIKeys().Get(ctx, apiKey(1, 1).GetName())),
+		"get key by hash":      second(s.APIKeys().GetBySecretHash(ctx, hash(1, 1))),
+		"set key last use":     s.APIKeys().SetLastUseTime(ctx, apiKey(1, 1).GetName(), epoch),
+		"delete key":           s.APIKeys().Delete(ctx, apiKey(1, 1).GetName()),
+		"get password":         second(s.Passwords().Get(ctx, user(1).GetName())),
+		"get password link":    second(s.PasswordLinks().GetBySecretHash(ctx, "hash")),
+		"delete password link": s.PasswordLinks().Delete(ctx, user(1).GetName()),
+		"get session":          second(s.Sessions().Get(ctx, session(1, 1).GetName())),
+		"get session by hash":  second(s.Sessions().GetBySecretHash(ctx, sessionHash(1, 1))),
+		"touch session":        s.Sessions().Touch(ctx, session(1, 1).GetName(), epoch, epoch),
+		"delete session":       s.Sessions().Delete(ctx, session(1, 1).GetName()),
 	} {
 		if !errors.Is(err, storage.ErrNotFound) {
 			t.Errorf("%s: error = %v, want ErrNotFound", desc, err)
@@ -635,6 +667,8 @@ func testAtomicCommit(t *testing.T, s storage.Store) {
 func testAtomicRollback(t *testing.T, s storage.Store) {
 	setup(t, s)
 	must(t, s.Members().Create(t.Context(), member(1, 1, accountsv1.Member_ROLE_OWNER)))
+	must(t, s.PasswordLinks().Set(t.Context(), keptLink, "kept hash"))
+	must(t, s.PasswordLinks().Set(t.Context(), deletedLink, "deleted hash"))
 
 	err := s.Atomic(t.Context(), func(ctx context.Context) error {
 		must(t, s.Users().Create(ctx, user(4)))
@@ -644,6 +678,9 @@ func testAtomicRollback(t *testing.T, s storage.Store) {
 		must(t, s.Workspaces().Delete(ctx, workspace(1).GetName()))
 		must(t, s.APIKeys().Create(ctx, apiKey(1, 1), hash(1, 1)))
 		must(t, s.Passwords().Set(ctx, user(1).GetName(), "hash"))
+		must(t, s.PasswordLinks().Set(ctx, storage.PasswordLink{User: user(1).GetName(), ExpireTime: epoch}, "hash"))
+		must(t, s.PasswordLinks().Set(ctx, storage.PasswordLink{User: keptLink.User, ExpireTime: epoch}, "replacing hash"))
+		must(t, s.PasswordLinks().Delete(ctx, deletedLink.User))
 		must(t, s.Sessions().Create(ctx, session(1, 1), sessionHash(1, 1)))
 		return errBoom
 	})
@@ -672,6 +709,13 @@ func testAtomicRollbackPanic(t *testing.T, s storage.Store) {
 	get[*accountsv1.Member](t)(s.Members().Get(t.Context(), member(1, 1, 0).GetName()))
 }
 
+// keptLink and deletedLink are password links that testAtomicRollback's
+// unit of work replaces and deletes.
+var (
+	keptLink    = storage.PasswordLink{User: user(2).GetName(), ExpireTime: epoch.Add(time.Hour)}
+	deletedLink = storage.PasswordLink{User: user(3).GetName(), ExpireTime: epoch.Add(time.Hour)}
+)
+
 // checkRolledBack checks the data testAtomicRollback's unit of work changed.
 func checkRolledBack(t *testing.T, s storage.Store) {
 	t.Helper()
@@ -685,6 +729,12 @@ func checkRolledBack(t *testing.T, s storage.Store) {
 	assertErr(t, err, storage.ErrNotFound)
 	_, err = s.Passwords().Get(ctx, user(1).GetName())
 	assertErr(t, err, storage.ErrNotFound)
+	_, err = s.PasswordLinks().GetBySecretHash(ctx, "hash")
+	assertErr(t, err, storage.ErrNotFound)
+	_, err = s.PasswordLinks().GetBySecretHash(ctx, "replacing hash")
+	assertErr(t, err, storage.ErrNotFound)
+	assertEqual(t, get[storage.PasswordLink](t)(s.PasswordLinks().GetBySecretHash(ctx, "kept hash")), keptLink)
+	assertEqual(t, get[storage.PasswordLink](t)(s.PasswordLinks().GetBySecretHash(ctx, "deleted hash")), deletedLink)
 	_, err = s.Sessions().Get(ctx, session(1, 1).GetName())
 	assertErr(t, err, storage.ErrNotFound)
 }

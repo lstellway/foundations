@@ -79,5 +79,7 @@ td form { margin: 0; }
 input.secret { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; }
 .pages a + a { margin-left: 1rem; }
+.actions { display: flex; flex-wrap: wrap; gap: .75rem; }
+.actions form { margin: 0; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 main:has(table) { max-width: 52rem; }

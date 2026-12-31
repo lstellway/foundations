@@ -1,5 +1,6 @@
 // Package storage defines how accounts are persisted: users, their
-// passwords and sessions, workspaces, workspace members and API keys.
+// passwords, password links and sessions, workspaces, workspace members and
+// API keys.
 //
 // It knows nothing about the API's rules or about protocols: it saves and
 // loads records, and reports ErrNotFound and ErrAlreadyExists. Records are the
@@ -35,6 +36,7 @@ type Store interface {
 	Members() Members
 	APIKeys() APIKeys
 	Passwords() Passwords
+	PasswordLinks() PasswordLinks
 	Sessions() Sessions
 
 	// Atomic runs fn as one unit of work: its changes are all kept if fn
@@ -136,6 +138,28 @@ type Passwords interface {
 	Get(ctx context.Context, user string) (string, error)
 }
 
+// PasswordLink is a link that lets whoever opens it set a user's password.
+type PasswordLink struct {
+	// User is the name of the user whose password it sets.
+	User string
+	// ExpireTime is when it stops working.
+	ExpireTime time.Time
+}
+
+// PasswordLinks stores password links, at most one per user. The secret in
+// the link is never stored, only a hash of it.
+type PasswordLinks interface {
+	// Set stores user's link, replacing any earlier one. It returns
+	// ErrAlreadyExists if another user's link has the same secret hash,
+	// and otherwise ErrNotFound if the user does not exist.
+	Set(ctx context.Context, link PasswordLink, secretHash string) error
+	// GetBySecretHash returns the link whose secret has this hash, or
+	// ErrNotFound.
+	GetBySecretHash(ctx context.Context, secretHash string) (PasswordLink, error)
+	// Delete removes user's link, or returns ErrNotFound if they have none.
+	Delete(ctx context.Context, user string) error
+}
+
 // Sessions stores sessions. A session's name has the form
 // "{user}/sessions/{session ID}", where {user} is the owner's name. The
 // secret itself is never stored, only a hash of it.
@@ -171,7 +195,7 @@ type Sessions interface {
 // store must support all of it.
 var (
 	UserSchema = listing.NewSchema(&accountsv1.User{}, listing.Options{
-		Filter: []string{"email", "display_name", "admin", "state", "create_time", "update_time"},
+		Filter: []string{"name", "email", "display_name", "admin", "state", "create_time", "update_time"},
 		Sort:   []string{"display_name", "email", "create_time", "update_time"},
 	})
 	WorkspaceSchema = listing.NewSchema(&accountsv1.Workspace{}, listing.Options{

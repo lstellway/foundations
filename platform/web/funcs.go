@@ -11,9 +11,16 @@ import (
 
 // Funcs are the functions every page template may call.
 var Funcs = template.FuncMap{
-	"date":   date,
-	"ago":    func(t *timestamppb.Timestamp) string { return ago(time.Now(), t) },
-	"device": Device,
+	"date":     date,
+	"datetime": DateTime,
+	"ago":      func(t *timestamppb.Timestamp) string { return ago(time.Now(), t) },
+	"device":   Device,
+}
+
+// DateTime formats a time to the minute, such as "27 Dec 2026 14:05 UTC",
+// in UTC: the server does not know the reader's time zone.
+func DateTime(t time.Time) string {
+	return t.UTC().Format("2 Jan 2006 15:04 MST")
 }
 
 // date formats a time as a day, such as "27 Dec 2026", in UTC: the server

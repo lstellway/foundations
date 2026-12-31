@@ -59,12 +59,15 @@ type UserServiceClient interface {
 	CreateUser(context.Context, *v1.CreateUserRequest) (*v1.CreateUserResponse, error)
 	// UpdateUser changes the fields named in update_mask. Users can change
 	// their own display_name; admins can change every updatable field of
-	// every user, except that the last active admin cannot be demoted. If
-	// that changes nothing, it returns the user as is, with the same etag.
+	// every user, except that admins cannot remove their own admin role and
+	// the last active admin cannot be demoted. Changing a user's email ends
+	// any password link made for them. If that changes nothing, it returns
+	// the user as is, with the same etag.
 	UpdateUser(context.Context, *v1.UpdateUserRequest) (*v1.UpdateUserResponse, error)
 	// DisableUser stops a user from using the server: every request with
-	// their credentials fails from then on. Nothing else about the user
-	// changes. Admins only. The last active admin cannot be disabled.
+	// their credentials fails from then on, and any password link made for
+	// them ends. Nothing else about the user changes. Admins only, and not on
+	// themselves; the last active admin cannot be disabled.
 	// Disabling a disabled user returns it as is, with the same etag.
 	DisableUser(context.Context, *v1.DisableUserRequest) (*v1.DisableUserResponse, error)
 	// EnableUser lets a disabled user use the server again. Admins only.
@@ -200,12 +203,15 @@ type UserServiceHandler interface {
 	CreateUser(context.Context, *v1.CreateUserRequest) (*v1.CreateUserResponse, error)
 	// UpdateUser changes the fields named in update_mask. Users can change
 	// their own display_name; admins can change every updatable field of
-	// every user, except that the last active admin cannot be demoted. If
-	// that changes nothing, it returns the user as is, with the same etag.
+	// every user, except that admins cannot remove their own admin role and
+	// the last active admin cannot be demoted. Changing a user's email ends
+	// any password link made for them. If that changes nothing, it returns
+	// the user as is, with the same etag.
 	UpdateUser(context.Context, *v1.UpdateUserRequest) (*v1.UpdateUserResponse, error)
 	// DisableUser stops a user from using the server: every request with
-	// their credentials fails from then on. Nothing else about the user
-	// changes. Admins only. The last active admin cannot be disabled.
+	// their credentials fails from then on, and any password link made for
+	// them ends. Nothing else about the user changes. Admins only, and not on
+	// themselves; the last active admin cannot be disabled.
 	// Disabling a disabled user returns it as is, with the same etag.
 	DisableUser(context.Context, *v1.DisableUserRequest) (*v1.DisableUserResponse, error)
 	// EnableUser lets a disabled user use the server again. Admins only.

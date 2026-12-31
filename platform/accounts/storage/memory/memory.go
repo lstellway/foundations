@@ -34,6 +34,7 @@ func New(db *memdb.DB) *Store {
 		keys:       map[string]*accountsv1.ApiKey{},
 		keyHashes:  map[string]string{},
 		passwords:  map[string]string{},
+		pwLinks:    map[string]passwordLink{},
 		sessions:   map[string]*accountsv1.Session{},
 		sessHashes: map[string]string{},
 	}}
@@ -44,12 +45,13 @@ func New(db *memdb.DB) *Store {
 	return s
 }
 
-func (s *Store) Users() storage.Users           { return users{s} }
-func (s *Store) Workspaces() storage.Workspaces { return workspaces{s} }
-func (s *Store) Members() storage.Members       { return members{s} }
-func (s *Store) APIKeys() storage.APIKeys       { return apiKeys{s} }
-func (s *Store) Passwords() storage.Passwords   { return passwords{s} }
-func (s *Store) Sessions() storage.Sessions     { return sessions{s} }
+func (s *Store) Users() storage.Users                 { return users{s} }
+func (s *Store) Workspaces() storage.Workspaces       { return workspaces{s} }
+func (s *Store) Members() storage.Members             { return members{s} }
+func (s *Store) APIKeys() storage.APIKeys             { return apiKeys{s} }
+func (s *Store) Passwords() storage.Passwords         { return passwords{s} }
+func (s *Store) PasswordLinks() storage.PasswordLinks { return passwordLinks{s} }
+func (s *Store) Sessions() storage.Sessions           { return sessions{s} }
 
 func (s *Store) Atomic(ctx context.Context, fn func(ctx context.Context) error) error {
 	return s.db.Atomic(ctx, fn)
@@ -62,8 +64,9 @@ type data struct {
 	workspaces map[string]*accountsv1.Workspace
 	members    map[string]*accountsv1.Member
 	keys       map[string]*accountsv1.ApiKey
-	keyHashes  map[string]string // key name to secret hash
-	passwords  map[string]string // user name to password hash
+	keyHashes  map[string]string       // key name to secret hash
+	passwords  map[string]string       // user name to password hash
+	pwLinks    map[string]passwordLink // user name to password link
 	sessions   map[string]*accountsv1.Session
 	sessHashes map[string]string // session name to secret hash
 }
@@ -76,6 +79,7 @@ func (d *data) clone() *data {
 		keys:       maps.Clone(d.keys),
 		keyHashes:  maps.Clone(d.keyHashes),
 		passwords:  maps.Clone(d.passwords),
+		pwLinks:    maps.Clone(d.pwLinks),
 		sessions:   maps.Clone(d.sessions),
 		sessHashes: maps.Clone(d.sessHashes),
 	}
@@ -363,6 +367,47 @@ func (p passwords) Get(ctx context.Context, user string) (string, error) {
 		return "", storage.ErrNotFound
 	}
 	return hash, nil
+}
+
+type passwordLink struct {
+	expire     time.Time
+	secretHash string
+}
+
+type passwordLinks struct{ *Store }
+
+func (p passwordLinks) Set(ctx context.Context, link storage.PasswordLink, secretHash string) error {
+	defer p.db.Lock(ctx)()
+	// In SQLite's order: a used hash fails before a missing user.
+	for user, l := range p.d.pwLinks {
+		if user != link.User && l.secretHash == secretHash {
+			return storage.ErrAlreadyExists
+		}
+	}
+	if _, ok := p.d.users[link.User]; !ok {
+		return storage.ErrNotFound
+	}
+	p.d.pwLinks[link.User] = passwordLink{expire: link.ExpireTime, secretHash: secretHash}
+	return nil
+}
+
+func (p passwordLinks) GetBySecretHash(ctx context.Context, secretHash string) (storage.PasswordLink, error) {
+	defer p.db.Lock(ctx)()
+	for user, l := range p.d.pwLinks {
+		if l.secretHash == secretHash {
+			return storage.PasswordLink{User: user, ExpireTime: l.expire}, nil
+		}
+	}
+	return storage.PasswordLink{}, storage.ErrNotFound
+}
+
+func (p passwordLinks) Delete(ctx context.Context, user string) error {
+	defer p.db.Lock(ctx)()
+	if _, ok := p.d.pwLinks[user]; !ok {
+		return storage.ErrNotFound
+	}
+	delete(p.d.pwLinks, user)
+	return nil
 }
 
 type sessions struct{ *Store }

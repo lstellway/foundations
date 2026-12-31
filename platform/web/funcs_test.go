@@ -46,3 +46,10 @@ func TestDevice(t *testing.T) {
 		}
 	}
 }
+
+func TestDateTime(t *testing.T) {
+	at := time.Date(2026, 12, 27, 9, 5, 0, 0, time.FixedZone("PST", -8*60*60))
+	if got, want := DateTime(at), "27 Dec 2026 17:05 UTC"; got != want {
+		t.Errorf("DateTime = %q, want %q", got, want)
+	}
+}

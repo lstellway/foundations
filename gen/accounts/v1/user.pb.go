@@ -291,7 +291,8 @@ type ListUsersRequest struct {
 	PageToken string `protobuf:"bytes,2,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
 	// Only return users that match, in AIP-160 syntax, such as
 	// `email = "ana@example.com"` or `admin = true AND state = STATE_ACTIVE`.
-	// Fields: email, display_name, admin, state, create_time and update_time.
+	// Fields: name, email, display_name, admin, state, create_time and
+	// update_time.
 	Filter string `protobuf:"bytes,3,opt,name=filter,proto3" json:"filter,omitempty"`
 	// Sort order: a comma-separated list of fields, each optionally followed
 	// by " desc". Fields: name, display_name, email, create_time and

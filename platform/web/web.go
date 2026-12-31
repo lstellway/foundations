@@ -128,7 +128,7 @@ var statuses = map[errs.Code]int{
 
 // Headers sets security headers on every response of h: nothing may load
 // from or frame the pages from elsewhere, forms post only to the app, and
-// no address (which may hold a setup or reset link) leaks to other sites.
+// no address (which may hold a setup or password link) leaks to other sites.
 func Headers(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hdr := w.Header()

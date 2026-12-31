@@ -12,6 +12,7 @@
   {{with .Me}}
   <nav>
     {{range $.Site.Nav}}<a href="{{.Href}}">{{.Text}}</a>{{end}}
+    {{if .Admin}}<a href="/admin/users">Users</a>{{end}}
     <a href="/account">{{.DisplayName}}</a>
     <form method="post" action="/sign-out"><button type="submit" class="link">Sign out</button></form>
   </nav>

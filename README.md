@@ -45,7 +45,7 @@ platform/                    shared by all apps
   accounts/                  users, workspaces, API keys, sessions, signing in and access, as an API layer
     storage/                 its storage: interface, storagetest, memory, sqlite
     mcptools/                its MCP tools
-    pages/                   its browser pages: sign in, sign up, setup, your account, keys and sessions
+    pages/                   its browser pages: sign in, sign up, setup, your account, password links, admin
   auth/                      who is calling, carried from protocol to service
   errs/                      error model
   listing/                   List filters and order_by: parsing, matching, sorting
@@ -90,6 +90,7 @@ Programs use API keys. To set up from the command line instead:
 
 ```sh
 go run ./apps/pm/cmd/pm-server create-user -db pm.db -email you@example.com -name "You" -admin
+go run ./apps/pm/cmd/pm-server password-link -db pm.db -email you@example.com   # a link to set a password
 KEY=$(go run ./apps/pm/cmd/pm-server create-key -db pm.db -email you@example.com -name "Laptop")
 go run ./apps/pm/cmd/pm-server -db pm.db
 ```
@@ -141,9 +142,16 @@ move them into a workspace: `pm-server adopt-projects -db pm.db -workspace works
 - An app's data lives in workspaces. Each member of a workspace is a viewer
   (reads), an editor (also changes data) or an owner (also manages the
   workspace and its members). Every user gets a personal workspace.
-- Admins manage users: they create, list, change, disable and enable them.
-  They get no access to workspaces they aren't members of. Other users see
-  only someone else's name and display name, never their email.
+- Admins manage users at `/admin/users`: they create, list, change,
+  disable and enable them, but can't disable themselves or remove their
+  own admin role. The server sends no email, so for each person added, and
+  whenever someone forgets their password, an admin gets a one-time link,
+  good for 24 hours, to send them. Using it sets the password and signs
+  out every other session. A new link, a changed password or email, or
+  disabling the user ends the link. `pm-server password-link` prints one
+  from the command line. Making and using a link is logged. Admins get no
+  access to workspaces they aren't members of. Other users see only
+  someone else's name and display name, never their email.
 - The accounts API (`UserService`, `WorkspaceService`, `ApiKeyService`,
   `SessionService`) and its pages are shared code in `platform/accounts`. Each app serves it and keeps its
   accounts in the same database as its own data, so a self-hosted app stands

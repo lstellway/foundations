@@ -29,7 +29,7 @@ func init() {
 		"accounts.v1.ListUsersRequest":                  "The request for ListUsers.",
 		"accounts.v1.ListUsersRequest.page_size":        "Maximum number of users to return. 0 means the default (50); values above 1,000 are treated as 1,000.",
 		"accounts.v1.ListUsersRequest.page_token":       "next_page_token from a previous response, to fetch the following page.",
-		"accounts.v1.ListUsersRequest.filter":           "Only return users that match, in AIP-160 syntax, such as `email = \"ana@example.com\"` or `admin = true AND state = STATE_ACTIVE`. Fields: email, display_name, admin, state, create_time and update_time.",
+		"accounts.v1.ListUsersRequest.filter":           "Only return users that match, in AIP-160 syntax, such as `email = \"ana@example.com\"` or `admin = true AND state = STATE_ACTIVE`. Fields: name, email, display_name, admin, state, create_time and update_time.",
 		"accounts.v1.ListUsersRequest.order_by":         "Sort order: a comma-separated list of fields, each optionally followed by \" desc\". Fields: name, display_name, email, create_time and update_time. Default: \"name\", which is oldest first.",
 		"accounts.v1.ListUsersResponse":                 "The response from ListUsers.",
 		"accounts.v1.ListUsersResponse.users":           "The users, in the requested order.",
@@ -57,8 +57,8 @@ func init() {
 		"accounts.v1.UserService.GetUser":               "GetUser returns one user by name. \"users/me\" names the caller. Callers other than the user and admins see only name and display_name.",
 		"accounts.v1.UserService.ListUsers":             "ListUsers returns users, one page at a time. Admins only.",
 		"accounts.v1.UserService.CreateUser":            "CreateUser creates an active user, with a personal workspace they own. Admins only.",
-		"accounts.v1.UserService.UpdateUser":            "UpdateUser changes the fields named in update_mask. Users can change their own display_name; admins can change every updatable field of every user, except that the last active admin cannot be demoted. If that changes nothing, it returns the user as is, with the same etag.",
-		"accounts.v1.UserService.DisableUser":           "DisableUser stops a user from using the server: every request with their credentials fails from then on. Nothing else about the user changes. Admins only. The last active admin cannot be disabled. Disabling a disabled user returns it as is, with the same etag.",
+		"accounts.v1.UserService.UpdateUser":            "UpdateUser changes the fields named in update_mask. Users can change their own display_name; admins can change every updatable field of every user, except that admins cannot remove their own admin role and the last active admin cannot be demoted. Changing a user's email ends any password link made for them. If that changes nothing, it returns the user as is, with the same etag.",
+		"accounts.v1.UserService.DisableUser":           "DisableUser stops a user from using the server: every request with their credentials fails from then on, and any password link made for them ends. Nothing else about the user changes. Admins only, and not on themselves; the last active admin cannot be disabled. Disabling a disabled user returns it as is, with the same etag.",
 		"accounts.v1.UserService.EnableUser":            "EnableUser lets a disabled user use the server again. Admins only. Enabling an active user returns it as is, with the same etag.",
 	})
 }
